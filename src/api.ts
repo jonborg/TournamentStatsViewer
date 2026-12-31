@@ -101,3 +101,35 @@ export function syncTournament(slug: string): Promise<{
     body: JSON.stringify({ slug }),
   })
 }
+
+export interface DiscoveryJob {
+  id: string
+  year: number
+  status: 'running' | 'completed' | 'failed'
+  phase: 'discovering' | 'importing' | 'completed' | 'failed'
+  matchedTournamentCount: number
+  processedTournamentCount: number
+  importedTournamentCount: number
+  eventCount: number
+  entrantCount: number
+  characterSelectionCount: number
+  failures: Array<{ slug: string; error: string }>
+  currentSlug: string | null
+  rateLimitWaitUntil: number | null
+  error: string | null
+}
+
+export function startTournamentDiscovery(year: string): Promise<DiscoveryJob> {
+  return request('/api/tournaments/discover', {
+    method: 'POST',
+    body: JSON.stringify({ year }),
+  })
+}
+
+export function getActiveDiscoveryJob(): Promise<DiscoveryJob | null> {
+  return request('/api/tournaments/discover/active')
+}
+
+export function getTournamentDiscoveryJob(id: string): Promise<DiscoveryJob> {
+  return request(`/api/tournaments/discover/${encodeURIComponent(id)}`)
+}

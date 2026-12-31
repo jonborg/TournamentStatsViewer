@@ -10,7 +10,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "start:api": "tsx server/index.ts",
-    "test": "tsx --test server/stats.test.ts server/startgg.test.ts",
+    "test": "tsx --test server/stats.test.ts server/startgg.test.ts server/db.test.ts server/discovery.test.ts server/app.test.ts",
     "typecheck": "tsc -b"
   },
   "devDependencies": {

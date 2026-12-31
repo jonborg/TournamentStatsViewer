@@ -23,7 +23,7 @@ A local React dashboard and Node.js API for importing Por Água Abaixo tournamen
    ```
 
 4. Open the local URL printed by Vite, usually `http://127.0.0.1:5173`.
-5. Paste each tournament URL or slug into **Add a tournament**. Imported data is saved in `data/tournaments.sqlite`.
+5. Use **Discover year** to find Por Água Abaixo tournaments created by the start.gg account configured in `STARTGG_API_TOKEN` for the selected year, or paste an individual tournament URL or `paaX` slug into **Add a tournament**. Imported data is saved in `data/tournaments.sqlite`.
 
 The API listens on loopback (`127.0.0.1`) and the API token stays on the server. Do not commit `.env` or share your token.
 
@@ -35,6 +35,10 @@ The API listens on loopback (`127.0.0.1`) and the API token stays on the server.
 - **Year:** uses the tournament start date in UTC. “All years” includes every imported tournament, even if its start date is unavailable.
 
 Tournament slugs can be imported again to refresh their cached results. Tournament data can include multiple events, so side events also contribute to these totals.
+
+Discovery uses start.gg's paginated tournament-by-owner query, matches slugs beginning with `tournament/por-gua-abaixo-<number>-`, and filters by tournament start date in UTC. Manual imports continue to accept `paaX` slugs. start.gg's public API lists tournaments created by the token owner; it does not expose Hub membership through the public GraphQL schema.
+
+Discovery runs as a background job and saves its page and tournament progress in SQLite. The dashboard reports progress and any rate-limit wait, and an interrupted job resumes when the API starts again. All start.gg requests are paced to about 60 per minute. HTTP 429 and GraphQL rate-limit responses are retried indefinitely, honoring `Retry-After` when supplied and otherwise using capped exponential backoff. Other API errors are reported rather than retried.
 
 ## Checks
 
