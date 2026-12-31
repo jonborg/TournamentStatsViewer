@@ -1,13 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  getActiveDiscoveryJob,
   getApiStatus,
   getDashboardStats,
+  getTournamentDiscoveryJob,
+  startTournamentDiscovery,
   syncTournament,
   type ApiStatus,
+  type DiscoveryJob,
   type DashboardStats,
 } from './api'
 
-const DEFAULT_YEARS = [2026, 2027]
+const CURRENT_YEAR = new Date().getUTCFullYear()
+const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 
 function formatDate(timestamp: number | null): string {
   if (timestamp === null) return 'Date unavailable'
@@ -19,15 +24,25 @@ function formatDate(timestamp: number | null): string {
   }).format(new Date(timestamp * 1000))
 }
 
+function discoverySummary(job: DiscoveryJob): string {
+  if (job.matchedTournamentCount === 0) {
+    return `No PAA tournaments created by this start.gg account were found for ${job.year}.`
+  }
+  return `Imported ${job.importedTournamentCount} of ${job.matchedTournamentCount} ${job.year} tournaments: ${job.eventCount} events and ${job.entrantCount} entrants.`
+}
+
 function App() {
-  const [year, setYear] = useState('2026')
+  const [year, setYear] = useState(String(CURRENT_YEAR))
   const [status, setStatus] = useState<ApiStatus | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [slug, setSlug] = useState('')
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
+  const [discoveryStarting, setDiscoveryStarting] = useState(false)
+  const [discoveryJob, setDiscoveryJob] = useState<DiscoveryJob | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const discovering = discoveryStarting || discoveryJob?.status === 'running'
 
   async function refresh(selectedYear: string) {
     setLoading(true)
@@ -50,6 +65,63 @@ function App() {
     void refresh(year)
   }, [year])
 
+  useEffect(() => {
+    let cancelled = false
+    void getActiveDiscoveryJob().then((job) => {
+      if (job && !cancelled) setDiscoveryJob(job)
+    }).catch((caught: unknown) => {
+      if (!cancelled) {
+        setError(caught instanceof Error ? caught.message : 'Could not restore discovery progress.')
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const jobId = discoveryJob?.id
+    if (!jobId || discoveryJob.status !== 'running') return
+
+    let cancelled = false
+    let timer = 0
+    const poll = async () => {
+      try {
+        const updated = await getTournamentDiscoveryJob(jobId)
+        if (cancelled) return
+        setDiscoveryJob(updated)
+        if (updated.status === 'running') {
+          timer = window.setTimeout(() => void poll(), 1_000)
+          return
+        }
+
+        await refresh(String(updated.year))
+        if (updated.status === 'failed') {
+          setError(updated.error ?? 'Tournament discovery failed.')
+        } else {
+          setNotice(discoverySummary(updated))
+          if (updated.failures.length > 0) {
+            setError(updated.failures
+              .map(({ slug, error: message }) => `Could not import ${slug}: ${message}`)
+              .join(' '))
+          }
+        }
+      } catch (caught) {
+        if (cancelled) return
+        setError(caught instanceof Error
+          ? `Could not refresh discovery progress; retrying. ${caught.message}`
+          : 'Could not refresh discovery progress; retrying.')
+        timer = window.setTimeout(() => void poll(), 2_000)
+      }
+    }
+
+    timer = window.setTimeout(() => void poll(), 1_000)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [discoveryJob?.id, discoveryJob?.status])
+
   async function handleSync(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSyncing(true)
@@ -69,8 +141,25 @@ function App() {
     }
   }
 
+  async function handleDiscover() {
+    if (year === 'all') return
+    setDiscoveryStarting(true)
+    setError(null)
+    setNotice(null)
+    try {
+      setDiscoveryJob(await startTournamentDiscovery(year))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not discover tournaments.')
+    } finally {
+      setDiscoveryStarting(false)
+    }
+  }
+
   const availableYears = [...new Set([...DEFAULT_YEARS, ...(status?.years ?? [])])]
     .sort((left, right) => right - left)
+  const rateLimitWaitSeconds = discoveryJob === null || discoveryJob.rateLimitWaitUntil === null
+    ? null
+    : Math.max(0, Math.ceil(discoveryJob.rateLimitWaitUntil - Date.now() / 1_000))
 
   return (
     <main className="page-shell">
@@ -92,7 +181,12 @@ function App() {
         </div>
         <div className="year-control">
           <label htmlFor="year-select">Viewing</label>
-          <select id="year-select" value={year} onChange={(event) => setYear(event.target.value)}>
+          <select
+            id="year-select"
+            value={year}
+            onChange={(event) => setYear(event.target.value)}
+            disabled={syncing || discovering}
+          >
             {availableYears.map((availableYear) => (
               <option key={availableYear} value={availableYear}>{availableYear}</option>
             ))}
@@ -112,26 +206,78 @@ function App() {
         <div>
           <p className="eyebrow">BUILD YOUR ARCHIVE</p>
           <h2>Add a tournament</h2>
-          <p>Paste a start.gg tournament URL or its slug. The app saves its events and results locally.</p>
+          <p>Import a tournament directly or discover Por Água Abaixo tournaments created by the start.gg account configured with your API token.</p>
         </div>
-        <form className="import-form" onSubmit={handleSync}>
-          <label className="sr-only" htmlFor="tournament-slug">Tournament URL or slug</label>
-          <input
-            id="tournament-slug"
-            value={slug}
-            onChange={(event) => setSlug(event.target.value)}
-            placeholder="start.gg/tournament/..."
-            autoComplete="url"
-            required
-          />
-          <button type="submit" disabled={syncing || !status?.startggConfigured}>
-            {syncing ? 'Importing…' : 'Import tournament'}
+        <div className="import-actions">
+          <form className="import-form" onSubmit={handleSync}>
+            <label className="sr-only" htmlFor="tournament-slug">Tournament URL or slug</label>
+            <input
+              id="tournament-slug"
+              value={slug}
+              onChange={(event) => setSlug(event.target.value)}
+              placeholder="start.gg/tournament/..."
+              autoComplete="url"
+              required
+              disabled={discovering}
+            />
+            <button type="submit" disabled={syncing || discovering || !status?.startggConfigured}>
+              {syncing ? 'Importing…' : 'Import tournament'}
+            </button>
+          </form>
+          <button
+            className="discover-button"
+            type="button"
+            onClick={() => void handleDiscover()}
+            disabled={syncing || discovering || year === 'all' || !status?.startggConfigured}
+          >
+            {discovering ? 'Discovering…' : year === 'all' ? 'Select a year to discover' : `Discover ${year}`}
           </button>
-        </form>
+        </div>
       </section>
 
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
+
+      {discoveryJob && (
+        <section className="discovery-progress" aria-busy={discovering}>
+          <div className="discovery-progress-heading">
+            <strong>
+              {discoveryJob.status === 'running'
+                ? discoveryJob.phase === 'discovering'
+                  ? `Finding ${discoveryJob.year} tournaments`
+                  : `Importing ${discoveryJob.year} tournaments`
+                : discoveryJob.status === 'completed'
+                  ? 'Discovery complete'
+                  : 'Discovery stopped'}
+            </strong>
+            <span>
+              {discoveryJob.processedTournamentCount} / {discoveryJob.matchedTournamentCount} tournaments processed
+            </span>
+          </div>
+          <progress
+            aria-label="Tournament discovery progress"
+            max={100}
+            value={discoveryJob.phase === 'discovering'
+              ? undefined
+              : discoveryJob.matchedTournamentCount === 0
+                ? 100
+                : Math.floor(discoveryJob.processedTournamentCount / discoveryJob.matchedTournamentCount * 100)}
+          />
+          {discoveryJob.currentSlug && (
+            <p>Current tournament: <code>{discoveryJob.currentSlug}</code></p>
+          )}
+          {discovering && rateLimitWaitSeconds !== null && (
+            <p className="rate-limit-notice" role="status">
+              Rate limited by start.gg; retrying automatically
+              {rateLimitWaitSeconds > 0
+                ? ` in ${rateLimitWaitSeconds}s`
+                : ' shortly'}
+              .
+            </p>
+          )}
+          {discoveryJob.error && <p className="discovery-error">{discoveryJob.error}</p>}
+        </section>
+      )}
 
       <section className="stat-grid" aria-label="Summary statistics">
         <StatCard label="Tournaments" value={loading ? '—' : String(stats?.tournamentCount ?? 0)} />

@@ -8,6 +8,43 @@ export interface TournamentImport {
   events: ImportedEvent[]
 }
 
+export type DiscoveryJobStatus = 'running' | 'completed' | 'failed'
+export type DiscoveryJobPhase = 'discovering' | 'importing' | 'completed' | 'failed'
+
+export interface DiscoveryJobFailure {
+  slug: string
+  error: string
+}
+
+export interface DiscoveryJob {
+  id: string
+  year: number
+  status: DiscoveryJobStatus
+  phase: DiscoveryJobPhase
+  matchedTournamentCount: number
+  processedTournamentCount: number
+  importedTournamentCount: number
+  eventCount: number
+  entrantCount: number
+  characterSelectionCount: number
+  currentSlug: string | null
+  rateLimitWaitUntil: number | null
+  error: string | null
+  failures: DiscoveryJobFailure[]
+}
+
+export interface DiscoveryCursor {
+  filterIndex: number
+  page: number
+}
+
+export interface PaaTournament {
+  id: string
+  name: string
+  slug: string
+  startAt: number | null
+}
+
 export interface ImportedEvent {
   id: string
   name: string

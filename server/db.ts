@@ -1,7 +1,38 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
-import type { EntryRow, EventRow, TournamentImport } from './types.js'
+import type {
+  DiscoveryCursor,
+  DiscoveryJob,
+  DiscoveryJobFailure,
+  EntryRow,
+  EventRow,
+  PaaTournament,
+  TournamentImport,
+} from './types.js'
+
+interface DiscoveryJobRow {
+  id: string
+  year: number
+  status: DiscoveryJob['status']
+  phase: DiscoveryJob['phase']
+  time_filters_json: string
+  filter_index: number
+  next_page: number
+  matched_tournament_count: number
+  processed_tournament_count: number
+  imported_tournament_count: number
+  event_count: number
+  entrant_count: number
+  character_selection_count: number
+  current_slug: string | null
+  rate_limit_wait_until: number | null
+  error: string | null
+}
+
+interface DiscoveryJobTournamentRow extends PaaTournament {
+  status: 'pending' | 'importing' | 'completed' | 'failed'
+}
 
 export function createDatabase(filename: string): Database.Database {
   if (filename !== ':memory:') {
@@ -56,6 +87,41 @@ export function createDatabase(filename: string): Database.Database {
       character_name TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS discovery_jobs (
+      id TEXT PRIMARY KEY,
+      year INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+      phase TEXT NOT NULL CHECK (phase IN ('discovering', 'importing', 'completed', 'failed')),
+      time_filters_json TEXT NOT NULL,
+      filter_index INTEGER NOT NULL DEFAULT 0,
+      next_page INTEGER NOT NULL DEFAULT 1,
+      matched_tournament_count INTEGER NOT NULL DEFAULT 0,
+      processed_tournament_count INTEGER NOT NULL DEFAULT 0,
+      imported_tournament_count INTEGER NOT NULL DEFAULT 0,
+      event_count INTEGER NOT NULL DEFAULT 0,
+      entrant_count INTEGER NOT NULL DEFAULT 0,
+      character_selection_count INTEGER NOT NULL DEFAULT 0,
+      current_slug TEXT,
+      rate_limit_wait_until INTEGER,
+      error TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS discovery_jobs_one_active_idx
+      ON discovery_jobs(status) WHERE status = 'running';
+
+    CREATE TABLE IF NOT EXISTS discovery_job_tournaments (
+      job_id TEXT NOT NULL REFERENCES discovery_jobs(id) ON DELETE CASCADE,
+      tournament_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      start_at INTEGER,
+      ordinal INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'importing', 'completed', 'failed')),
+      error TEXT,
+      PRIMARY KEY (job_id, tournament_id),
+      UNIQUE (job_id, ordinal)
+    );
+
     CREATE INDEX IF NOT EXISTS events_tournament_id_idx
       ON events(tournament_id);
     CREATE INDEX IF NOT EXISTS entrants_event_id_idx
@@ -67,6 +133,293 @@ export function createDatabase(filename: string): Database.Database {
   `)
 
   return db
+}
+
+function mapDiscoveryJob(db: Database.Database, row: DiscoveryJobRow): DiscoveryJob {
+  const failures = db.prepare(`
+    SELECT slug, error
+    FROM discovery_job_tournaments
+    WHERE job_id = ? AND status = 'failed'
+    ORDER BY ordinal
+  `).all(row.id) as Array<{ slug: string; error: string | null }>
+
+  return {
+    id: row.id,
+    year: row.year,
+    status: row.status,
+    phase: row.phase,
+    matchedTournamentCount: row.matched_tournament_count,
+    processedTournamentCount: row.processed_tournament_count,
+    importedTournamentCount: row.imported_tournament_count,
+    eventCount: row.event_count,
+    entrantCount: row.entrant_count,
+    characterSelectionCount: row.character_selection_count,
+    currentSlug: row.current_slug,
+    rateLimitWaitUntil: row.rate_limit_wait_until,
+    error: row.error,
+    failures: failures.map(({ slug, error }): DiscoveryJobFailure => ({
+      slug,
+      error: error ?? 'Tournament import failed without an error message.',
+    })),
+  }
+}
+
+function getDiscoveryJobRow(db: Database.Database, id: string): DiscoveryJobRow | undefined {
+  return db.prepare('SELECT * FROM discovery_jobs WHERE id = ?').get(id) as DiscoveryJobRow | undefined
+}
+
+export function createDiscoveryJob(
+  db: Database.Database,
+  id: string,
+  year: number,
+  timeFilters: Array<'past' | 'upcoming'>,
+): DiscoveryJob {
+  db.prepare(`
+    INSERT INTO discovery_jobs (id, year, status, phase, time_filters_json)
+    VALUES (?, ?, 'running', 'discovering', ?)
+  `).run(id, year, JSON.stringify(timeFilters))
+  const row = getDiscoveryJobRow(db, id)
+  if (!row) throw new Error('Could not create tournament discovery job.')
+  return mapDiscoveryJob(db, row)
+}
+
+export function getDiscoveryJob(db: Database.Database, id: string): DiscoveryJob | null {
+  const row = getDiscoveryJobRow(db, id)
+  return row ? mapDiscoveryJob(db, row) : null
+}
+
+export function getActiveDiscoveryJob(db: Database.Database): DiscoveryJob | null {
+  const row = db.prepare(`
+    SELECT * FROM discovery_jobs
+    WHERE status = 'running'
+    ORDER BY rowid DESC
+    LIMIT 1
+  `).get() as DiscoveryJobRow | undefined
+  return row ? mapDiscoveryJob(db, row) : null
+}
+
+export function getDiscoveryCursor(db: Database.Database, id: string): {
+  cursor: DiscoveryCursor
+  timeFilters: Array<'past' | 'upcoming'>
+} | null {
+  const row = getDiscoveryJobRow(db, id)
+  if (!row || row.phase !== 'discovering') return null
+  const parsedFilters: unknown = JSON.parse(row.time_filters_json)
+  if (
+    !Array.isArray(parsedFilters)
+    || !parsedFilters.every(
+      (filter): filter is 'past' | 'upcoming' => filter === 'past' || filter === 'upcoming',
+    )
+  ) {
+    throw new Error(`Discovery job ${id} has an invalid time-filter checkpoint.`)
+  }
+  return {
+    cursor: { filterIndex: row.filter_index, page: row.next_page },
+    timeFilters: parsedFilters,
+  }
+}
+
+export function saveDiscoveryPage(
+  db: Database.Database,
+  id: string,
+  tournaments: PaaTournament[],
+  cursor: DiscoveryCursor,
+): void {
+  const transaction = db.transaction(() => {
+    const current = getDiscoveryJobRow(db, id)
+    if (!current || current.status !== 'running' || current.phase !== 'discovering') return
+    const existing = db.prepare(`
+      SELECT COALESCE(MAX(ordinal), -1) + 1 AS next_ordinal
+      FROM discovery_job_tournaments
+      WHERE job_id = ?
+    `).get(id) as { next_ordinal: number }
+    const insert = db.prepare(`
+      INSERT OR IGNORE INTO discovery_job_tournaments
+        (job_id, tournament_id, name, slug, start_at, ordinal, status)
+      VALUES (?, ?, ?, ?, ?, ?, 'pending')
+    `)
+    let nextOrdinal = existing.next_ordinal
+    for (const tournament of tournaments) {
+      const result = insert.run(
+        id,
+        tournament.id,
+        tournament.name,
+        tournament.slug,
+        tournament.startAt,
+        nextOrdinal,
+      )
+      if (result.changes > 0) nextOrdinal += 1
+    }
+
+    const filters = JSON.parse(current.time_filters_json) as unknown[]
+    const discoveryComplete = cursor.filterIndex >= filters.length
+    db.prepare(`
+      UPDATE discovery_jobs
+      SET filter_index = ?,
+          next_page = ?,
+          matched_tournament_count = (
+            SELECT COUNT(*) FROM discovery_job_tournaments WHERE job_id = ?
+          ),
+          phase = ?,
+          current_slug = NULL,
+          rate_limit_wait_until = NULL
+      WHERE id = ?
+    `).run(
+      cursor.filterIndex,
+      cursor.page,
+      id,
+      discoveryComplete ? 'importing' : 'discovering',
+      id,
+    )
+  })
+  transaction()
+}
+
+export function setDiscoveryJobImporting(db: Database.Database, id: string): void {
+  db.prepare(`
+    UPDATE discovery_jobs
+    SET phase = 'importing', rate_limit_wait_until = NULL
+    WHERE id = ? AND status = 'running'
+  `).run(id)
+}
+
+export function getNextDiscoveryTournament(
+  db: Database.Database,
+  id: string,
+): DiscoveryJobTournamentRow | null {
+  const row = db.prepare(`
+    SELECT tournament_id AS id, name, slug, start_at AS startAt, status
+    FROM discovery_job_tournaments
+    WHERE job_id = ? AND status IN ('pending', 'importing')
+    ORDER BY ordinal
+    LIMIT 1
+  `).get(id) as (Omit<DiscoveryJobTournamentRow, 'id'> & { id: string }) | undefined
+  if (!row) return null
+  return { ...row, id: row.id }
+}
+
+export function startDiscoveryTournament(db: Database.Database, id: string, tournamentId: string): void {
+  const transaction = db.transaction(() => {
+    db.prepare(`
+      UPDATE discovery_job_tournaments
+      SET status = 'importing', error = NULL
+      WHERE job_id = ? AND tournament_id = ? AND status IN ('pending', 'importing')
+    `).run(id, tournamentId)
+    db.prepare(`
+      UPDATE discovery_jobs
+      SET phase = 'importing',
+          current_slug = (
+            SELECT slug FROM discovery_job_tournaments
+            WHERE job_id = ? AND tournament_id = ?
+          ),
+          rate_limit_wait_until = NULL
+      WHERE id = ? AND status = 'running'
+    `).run(id, tournamentId, id)
+  })
+  transaction()
+}
+
+export function finishDiscoveryTournament(
+  db: Database.Database,
+  id: string,
+  tournamentId: string,
+  counts: { eventCount: number; entrantCount: number; characterSelectionCount: number },
+): void {
+  const transaction = db.transaction(() => {
+    const result = db.prepare(`
+      UPDATE discovery_job_tournaments
+      SET status = 'completed', error = NULL
+      WHERE job_id = ? AND tournament_id = ? AND status = 'importing'
+    `).run(id, tournamentId)
+    if (result.changes === 0) return
+    db.prepare(`
+      UPDATE discovery_jobs
+      SET processed_tournament_count = processed_tournament_count + 1,
+          imported_tournament_count = imported_tournament_count + 1,
+          event_count = event_count + ?,
+          entrant_count = entrant_count + ?,
+          character_selection_count = character_selection_count + ?,
+          current_slug = NULL,
+          rate_limit_wait_until = NULL
+      WHERE id = ?
+    `).run(
+      counts.eventCount,
+      counts.entrantCount,
+      counts.characterSelectionCount,
+      id,
+    )
+  })
+  transaction()
+}
+
+export function failDiscoveryTournament(
+  db: Database.Database,
+  id: string,
+  tournamentId: string,
+  error: string,
+): void {
+  const transaction = db.transaction(() => {
+    const result = db.prepare(`
+      UPDATE discovery_job_tournaments
+      SET status = 'failed', error = ?
+      WHERE job_id = ? AND tournament_id = ? AND status IN ('pending', 'importing')
+    `).run(error, id, tournamentId)
+    if (result.changes === 0) return
+    db.prepare(`
+      UPDATE discovery_jobs
+      SET processed_tournament_count = processed_tournament_count + 1,
+          current_slug = NULL,
+          rate_limit_wait_until = NULL
+      WHERE id = ?
+    `).run(id)
+  })
+  transaction()
+}
+
+export function completeDiscoveryJob(db: Database.Database, id: string): void {
+  db.prepare(`
+    UPDATE discovery_jobs
+    SET status = 'completed', phase = 'completed',
+        current_slug = NULL, rate_limit_wait_until = NULL, error = NULL
+    WHERE id = ? AND status = 'running'
+  `).run(id)
+}
+
+export function failDiscoveryJob(db: Database.Database, id: string, error: string): void {
+  db.prepare(`
+    UPDATE discovery_jobs
+    SET status = 'failed', phase = 'failed',
+        current_slug = NULL, rate_limit_wait_until = NULL, error = ?
+    WHERE id = ? AND status = 'running'
+  `).run(error, id)
+}
+
+export function setDiscoveryRateLimitWaitUntil(
+  db: Database.Database,
+  id: string,
+  waitUntil: number | null,
+): void {
+  db.prepare(`
+    UPDATE discovery_jobs
+    SET rate_limit_wait_until = ?
+    WHERE id = ? AND status = 'running'
+  `).run(waitUntil, id)
+}
+
+export function prepareDiscoveryJobResume(db: Database.Database, id: string): void {
+  const transaction = db.transaction(() => {
+    db.prepare(`
+      UPDATE discovery_job_tournaments
+      SET status = 'pending'
+      WHERE job_id = ? AND status = 'importing'
+    `).run(id)
+    db.prepare(`
+      UPDATE discovery_jobs
+      SET current_slug = NULL
+      WHERE id = ? AND status = 'running'
+    `).run(id)
+  })
+  transaction()
 }
 
 export function saveTournament(db: Database.Database, data: TournamentImport): void {

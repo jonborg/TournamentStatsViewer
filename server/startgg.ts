@@ -1,13 +1,19 @@
 import type {
+  DiscoveryCursor,
   ImportedCharacterSelection,
   ImportedEntrant,
   ImportedEvent,
   ImportedParticipant,
+  PaaTournament,
   TournamentImport,
 } from './types.js'
 
 const STARTGG_API_URL = 'https://api.start.gg/gql/alpha'
 const PAGE_SIZE = 100
+const REQUEST_INTERVAL_MS = 1_000
+const INITIAL_RATE_LIMIT_BACKOFF_MS = 1_000
+const MAX_RATE_LIMIT_BACKOFF_MS = 60_000
+const PAA_OWNER_SLUG_PREFIX = /^tournament\/por-gua-abaixo-\d+-/i
 
 interface GraphQLResponse<T> {
   data?: T
@@ -24,6 +30,16 @@ interface RawTournament {
     name: string
     videogame: { name: string } | null
   }> | null
+}
+
+interface CurrentUserResponse {
+  currentUser: { id: string } | null
+}
+
+interface OwnerTournamentPage {
+  tournaments: {
+    nodes: PaaTournament[] | null
+  } | null
 }
 
 interface RawParticipant {
@@ -75,29 +91,133 @@ function apiToken(): string {
   return token
 }
 
-async function graphQL<T>(query: string, variables: Record<string, string | number>): Promise<T> {
-  const response = await fetch(STARTGG_API_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiToken()}`,
-      'Content-Type': 'application/json',
+async function delay(milliseconds: number): Promise<void> {
+  const maximumTimeout = 2_147_483_647
+  let remaining = milliseconds
+  while (remaining > 0) {
+    const chunk = Math.min(remaining, maximumTimeout)
+    await new Promise<void>((resolve) => setTimeout(resolve, chunk))
+    remaining -= chunk
+  }
+}
+
+function retryAfterMilliseconds(value: string | null, now: number): number | null {
+  if (value === null) return null
+  const seconds = Number(value)
+  if (value.trim() !== '' && Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1_000)
+  }
+  const date = Date.parse(value)
+  return Number.isFinite(date) ? Math.max(0, date - now) : null
+}
+
+function isRateLimitError(payload: GraphQLResponse<unknown> | undefined): boolean {
+  return payload?.errors?.some(({ message }) => /rate limit exceeded/i.test(message)) ?? false
+}
+
+export interface GraphQLClientOptions {
+  minimumRequestIntervalMs?: number
+  fetchRequest?: typeof fetch
+  sleep?: (milliseconds: number) => Promise<void>
+  now?: () => number
+}
+
+export function createGraphQLClient(options: GraphQLClientOptions = {}) {
+  const interval = options.minimumRequestIntervalMs ?? REQUEST_INTERVAL_MS
+  const fetchRequest = options.fetchRequest ?? ((input, init) => fetch(input, init))
+  const sleep = options.sleep ?? delay
+  const now = options.now ?? Date.now
+  let queued: Promise<void> = Promise.resolve()
+  let nextRequestAt = 0
+  let rateLimitWaitListener: ((waitUntil: number | null) => void) | null = null
+
+  async function execute<T>(
+    query: string,
+    variables: Record<string, string | number>,
+    token: string,
+  ): Promise<T> {
+    let backoff = INITIAL_RATE_LIMIT_BACKOFF_MS
+
+    while (true) {
+      const pacingDelay = Math.max(0, nextRequestAt - now())
+      if (pacingDelay > 0) await sleep(pacingDelay)
+      nextRequestAt = now() + interval
+
+      const response = await fetchRequest(STARTGG_API_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query, variables }),
+      })
+
+      let payload: GraphQLResponse<T> | undefined
+      if (response.status === 429) {
+        await response.text()
+      } else {
+        const responseText = await response.text()
+        try {
+          payload = JSON.parse(responseText) as GraphQLResponse<T>
+        } catch {
+          throw new Error('start.gg returned an invalid GraphQL response.')
+        }
+      }
+
+      if (response.status === 429 || isRateLimitError(payload)) {
+        const wait = retryAfterMilliseconds(response.headers.get('Retry-After'), now())
+          ?? backoff
+        rateLimitWaitListener?.(now() + wait)
+        await sleep(wait)
+        rateLimitWaitListener?.(null)
+        backoff = Math.min(backoff * 2, MAX_RATE_LIMIT_BACKOFF_MS)
+        continue
+      }
+
+      if (!response.ok) {
+        throw new Error(`start.gg API returned HTTP ${response.status}.`)
+      }
+      if (payload?.errors?.length) {
+        throw new Error(`start.gg GraphQL error: ${payload.errors.map(({ message }) => message).join('; ')}`)
+      }
+      if (!payload?.data) {
+        throw new Error('start.gg returned an empty GraphQL response.')
+      }
+
+      return payload.data
+    }
+  }
+
+  return {
+    request<T>(
+      query: string,
+      variables: Record<string, string | number>,
+      token: string,
+    ): Promise<T> {
+      const pending = queued.then(() => execute<T>(query, variables, token))
+      queued = pending.then(() => undefined, () => undefined)
+      return pending
     },
-    body: JSON.stringify({ query, variables }),
-  })
-
-  if (!response.ok) {
-    throw new Error(`start.gg API returned HTTP ${response.status}.`)
+    setRateLimitWaitListener(listener: ((waitUntil: number | null) => void) | null): void {
+      rateLimitWaitListener = listener
+    },
   }
+}
 
-  const payload = await response.json() as GraphQLResponse<T>
-  if (payload.errors?.length) {
-    throw new Error(`start.gg GraphQL error: ${payload.errors.map(({ message }) => message).join('; ')}`)
-  }
-  if (!payload.data) {
-    throw new Error('start.gg returned an empty GraphQL response.')
-  }
+const graphQLClient = createGraphQLClient()
 
-  return payload.data
+async function graphQL<T>(query: string, variables: Record<string, string | number>): Promise<T> {
+  return graphQLClient.request<T>(query, variables, apiToken())
+}
+
+export function setStartggRateLimitWaitListener(
+  listener: ((waitUntil: number | null) => void) | null,
+): void {
+  graphQLClient.setRateLimitWaitListener(listener)
+}
+
+export function waitForStartggRateLimitUntil(waitUntil: number): Promise<void> {
+  return delay(Math.max(0, waitUntil - Date.now()))
 }
 
 const TOURNAMENT_QUERY = `
@@ -115,6 +235,44 @@ const TOURNAMENT_QUERY = `
     }
   }
 `
+
+const CURRENT_USER_QUERY = `
+  query CurrentUserForTournamentDiscovery {
+    currentUser {
+      id
+    }
+  }
+`
+
+function ownerTournamentsQuery(timeFilter: 'past' | 'upcoming'): string {
+  return `
+    query OwnerTournamentsForStats(
+      $ownerId: ID!,
+      $page: Int!,
+      $perPage: Int!,
+      $afterDate: Timestamp!,
+      $beforeDate: Timestamp!
+    ) {
+      tournaments(query: {
+        page: $page,
+        perPage: $perPage,
+        filter: {
+          ownerId: $ownerId,
+          afterDate: $afterDate,
+          beforeDate: $beforeDate,
+          ${timeFilter}: true
+        }
+      }) {
+        nodes {
+          id
+          name
+          slug
+          startAt
+        }
+      }
+    }
+  `
+}
 
 const ENTRANTS_QUERY = `
   query EventEntrantsForStats($eventId: ID!, $page: Int!, $perPage: Int!) {
@@ -156,6 +314,81 @@ const SETS_QUERY = `
     }
   }
 `
+
+export function getPaaTournamentTimeFilters(year: number): Array<'past' | 'upcoming'> {
+  const currentYear = new Date().getUTCFullYear()
+  return year < currentYear
+    ? ['past']
+    : year > currentYear
+      ? ['upcoming']
+      : ['past', 'upcoming']
+}
+
+export async function getPaaTournamentsForYear(
+  year: number,
+  options: {
+    cursor?: DiscoveryCursor
+    timeFilters?: Array<'past' | 'upcoming'>
+    onPage?: (tournaments: PaaTournament[], nextCursor: DiscoveryCursor) => void | Promise<void>
+  } = {},
+): Promise<PaaTournament[]> {
+  const userData = await graphQL<CurrentUserResponse>(CURRENT_USER_QUERY, {})
+  const ownerId = userData.currentUser?.id
+  if (!ownerId) {
+    throw new Error('start.gg did not return the API token owner.')
+  }
+
+  const timeFilters = options.timeFilters ?? getPaaTournamentTimeFilters(year)
+  const cursor = options.cursor ?? { filterIndex: 0, page: 1 }
+  const afterDate = Math.floor(Date.UTC(year, 0, 1) / 1000) - 1
+  const beforeDate = Math.floor(Date.UTC(year + 1, 0, 1) / 1000) + 1
+  const tournaments = new Map<string, PaaTournament>()
+
+  for (let filterIndex = cursor.filterIndex; filterIndex < timeFilters.length; filterIndex += 1) {
+    const timeFilter = timeFilters[filterIndex]
+    if (!timeFilter) continue
+    const firstPage = filterIndex === cursor.filterIndex ? cursor.page : 1
+    for (let page = firstPage; ; page += 1) {
+      const data = await graphQL<OwnerTournamentPage>(ownerTournamentsQuery(timeFilter), {
+        ownerId,
+        page,
+        perPage: PAGE_SIZE,
+        afterDate,
+        beforeDate,
+      })
+      const nodes = data.tournaments?.nodes
+      if (!nodes) {
+        throw new Error('start.gg did not return the API token owner tournament list.')
+      }
+      const matchingPage: PaaTournament[] = []
+      for (const tournament of nodes) {
+        if (!PAA_OWNER_SLUG_PREFIX.test(tournament.slug)) continue
+        if (
+          tournament.startAt !== null
+          && new Date(tournament.startAt * 1000).getUTCFullYear() === year
+        ) {
+          tournaments.set(tournament.id, tournament)
+          matchingPage.push(tournament)
+        }
+      }
+      const nextCursor = nodes.length < PAGE_SIZE
+        ? { filterIndex: filterIndex + 1, page: 1 }
+        : { filterIndex, page: page + 1 }
+      await options.onPage?.(matchingPage, nextCursor)
+      if (nodes.length < PAGE_SIZE) break
+    }
+  }
+
+  if (timeFilters.length === 0) {
+    await options.onPage?.([], { filterIndex: 0, page: 1 })
+  } else if (cursor.filterIndex >= timeFilters.length) {
+    await options.onPage?.([], cursor)
+  }
+
+  return [...tournaments.values()].sort((left, right) =>
+    (left.startAt ?? 0) - (right.startAt ?? 0) || left.name.localeCompare(right.name),
+  )
+}
 
 function normalizeSlug(input: string): string {
   const trimmed = input.trim()
