@@ -31,10 +31,10 @@ test('builds year-specific podium, character and player tournament statistics', 
       ('t27', 'PAA 2027', 'paa-2027', ?, 1)
   `).run(start2026, start2027)
   db.prepare(`
-    INSERT INTO events (id, tournament_id, name, videogame_name)
-    VALUES ('e26', 't26', 'Singles', 'Example Game'),
-      ('e27', 't27', 'Singles', 'Example Game')
-  `).run()
+    INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+    VALUES ('e26', 't26', 'Singles', ?, 1, 'Example Game'),
+      ('e27', 't27', 'Singles', NULL, 0, 'Example Game')
+  `).run(start2026 + 54_000)
   db.prepare(`INSERT INTO players (id, gamer_tag) VALUES ('p1', 'Player One')`).run()
   db.prepare(`
     INSERT INTO entrants (id, event_id, name, placement)
@@ -54,6 +54,8 @@ test('builds year-specific podium, character and player tournament statistics', 
   assert.equal(stats.tournamentCount, 1)
   assert.equal(stats.eventCount, 1)
   assert.equal(stats.podiumFinishes, 1)
+  assert.equal(stats.tournaments[0].events[0].startAt, start2026 + 54_000)
+  assert.equal(stats.tournaments[0].events[0].bracketStarted, true)
   assert.equal(stats.players[0].tournamentCount, 1)
   assert.equal(stats.players[0].tournaments[0].name, 'PAA 2026')
   assert.deepEqual(stats.characterUsage.map(({ selections }) => selections), [1])
@@ -62,4 +64,5 @@ test('builds year-specific podium, character and player tournament statistics', 
   assert.equal(allYears.tournamentCount, 2)
   assert.equal(allYears.players[0].tournamentCount, 2)
   assert.equal(allYears.characterUsage[0].selections, 2)
+  assert.equal(allYears.tournaments[0].events[0].bracketStarted, false)
 })

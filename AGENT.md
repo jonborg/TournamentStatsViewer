@@ -17,6 +17,9 @@ Build a local-only Por Água Abaixo tournament statistics dashboard using start.
 - Import tournaments by start.gg URL or slug. Re-importing a slug replaces its cached tournament data in one database transaction.
 - Paginate entrants and sets; do not assume a tournament fits on one API page.
 - Podiums are placements 1–3 per event. Team entrants are counted as one placing entrant.
+- When deriving statistics from sets, ignore a DQ set entirely if it has no completed games. A DQ in Grand Finals is a podium exception: both Grand Finals players place 2nd, and there is no 1st-place finisher, overriding start.gg standings.
+- Keep event podiums split between **Torneio Principal** and **Torneio Extra**. Include only events whose bracket has started (at least one set is active or completed); tournament dates in the past do not imply a bracket has started.
+- **Torneio Principal** contains started events scheduled for exactly 15:00 in `Europe/Lisbon`. Use the event start time; if absent, use the earliest scheduled phase-group start time or its wave start time. All other started events belong in **Torneio Extra**, except that event names containing “Amateur Bracket” always belong in Extra even if start.gg reports 15:00. Keep this rule centralized in `src/eventClassification.ts`.
 - Character usage counts the character selections recorded on individual games in start.gg sets. Missing selections are not inferred.
 - Player history is based on event entrant data. Do not label an entrant record as confirmed attendance.
 - Year filtering uses the tournament start timestamp in UTC. Keep the year filter open-ended so future all-year reports need no schema change.

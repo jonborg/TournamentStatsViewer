@@ -18,6 +18,7 @@ export interface EventStats {
   tournamentName: string
   tournamentSlug: string
   startAt: number | null
+  bracketStarted: boolean
   videogameName: string | null
   podiums: PodiumEntry[]
 }

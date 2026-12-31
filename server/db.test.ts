@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import Database from 'better-sqlite3'
 import {
   completeDiscoveryJob,
   createDatabase,
@@ -14,6 +18,41 @@ import {
   saveDiscoveryPage,
   startDiscoveryTournament,
 } from './db.js'
+
+test('adds event schedule and bracket progress columns to existing databases', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'tournament-stats-'))
+  const filename = path.join(directory, 'legacy.sqlite')
+  const legacyDb = new Database(filename)
+  legacyDb.exec(`
+    CREATE TABLE tournaments (id TEXT PRIMARY KEY);
+    CREATE TABLE events (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      videogame_name TEXT
+    );
+    CREATE TABLE entrants (id TEXT PRIMARY KEY, event_id TEXT, placement INTEGER);
+    CREATE TABLE character_selections (id TEXT PRIMARY KEY, event_id TEXT);
+    INSERT INTO events (id, tournament_id, name) VALUES ('event-1', 'tournament-1', 'Singles');
+    INSERT INTO entrants (id, event_id, placement) VALUES ('entrant-1', 'event-1', 1);
+  `)
+  legacyDb.close()
+
+  let db: ReturnType<typeof createDatabase> | undefined
+  try {
+    db = createDatabase(filename)
+    const columns = db.pragma('table_info(events)') as Array<{ name: string }>
+    assert.ok(columns.some(({ name }) => name === 'start_at'))
+    assert.ok(columns.some(({ name }) => name === 'bracket_started'))
+    assert.deepEqual(
+      db.prepare('SELECT start_at, bracket_started FROM events WHERE id = ?').get('event-1'),
+      { start_at: null, bracket_started: 1 },
+    )
+  } finally {
+    db?.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 test('checkpoints owner pages and resumes unfinished tournament imports', () => {
   const db = createDatabase(':memory:')

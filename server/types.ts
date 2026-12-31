@@ -48,7 +48,9 @@ export interface PaaTournament {
 export interface ImportedEvent {
   id: string
   name: string
+  startAt: number | null
   videogameName: string | null
+  bracketStarted: boolean
   entrants: ImportedEntrant[]
   selections: ImportedCharacterSelection[]
 }
@@ -90,6 +92,8 @@ export interface EventRow {
   tournament_name: string
   tournament_slug: string
   start_at: number | null
+  event_start_at: number | null
+  bracket_started: number
   videogame_name: string | null
 }
 
@@ -121,6 +125,7 @@ export interface EventStats {
   tournamentName: string
   tournamentSlug: string
   startAt: number | null
+  bracketStarted: boolean
   videogameName: string | null
   podiums: PodiumEntry[]
 }

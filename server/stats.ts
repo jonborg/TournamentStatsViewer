@@ -73,7 +73,8 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
       tournamentId: event.tournament_id,
       tournamentName: event.tournament_name,
       tournamentSlug: event.tournament_slug,
-      startAt: event.start_at,
+      startAt: event.event_start_at,
+      bracketStarted: event.bracket_started === 1,
       videogameName: event.videogame_name,
       podiums: [...(podiumsByEvent.get(event.id)?.values() ?? [])]
         .sort((left, right) => left.placement - right.placement),
