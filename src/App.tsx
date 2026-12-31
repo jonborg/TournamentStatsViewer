@@ -9,7 +9,9 @@ import {
   type ApiStatus,
   type DiscoveryJob,
   type DashboardStats,
+  type EventStats,
 } from './api'
+import { isMainEvent } from './eventClassification'
 
 const CURRENT_YEAR = new Date().getUTCFullYear()
 const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
@@ -22,6 +24,13 @@ function formatDate(timestamp: number | null): string {
     day: 'numeric',
     timeZone: 'UTC',
   }).format(new Date(timestamp * 1000))
+}
+
+function placementNames(event: EventStats, placement: number): string {
+  return event.podiums
+    .filter((podium) => podium.placement === placement)
+    .map((podium) => podium.players.join(', ') || podium.entrantName)
+    .join(', ') || '—'
 }
 
 function discoverySummary(job: DiscoveryJob): string {
@@ -40,6 +49,7 @@ function App() {
   const [syncing, setSyncing] = useState(false)
   const [discoveryStarting, setDiscoveryStarting] = useState(false)
   const [discoveryJob, setDiscoveryJob] = useState<DiscoveryJob | null>(null)
+  const [podiumTab, setPodiumTab] = useState<'main' | 'extra'>('main')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const discovering = discoveryStarting || discoveryJob?.status === 'running'
@@ -160,6 +170,11 @@ function App() {
   const rateLimitWaitSeconds = discoveryJob === null || discoveryJob.rateLimitWaitUntil === null
     ? null
     : Math.max(0, Math.ceil(discoveryJob.rateLimitWaitUntil - Date.now() / 1_000))
+  const podiumEvents = (stats?.tournaments ?? []).flatMap((tournament) =>
+    tournament.events
+      .filter((event) => event.bracketStarted && isMainEvent(event) === (podiumTab === 'main'))
+      .map((event) => ({ tournament, event })),
+  )
 
   return (
     <main className="page-shell">
@@ -288,25 +303,72 @@ function App() {
 
       <div className="content-grid">
         <section className="panel">
-          <PanelHeading title="Podiums" detail="Top three event placements" />
+          <PanelHeading title="Podiums" detail="Tournament event placements" />
+          <div className="podium-tabs" role="tablist" aria-label="Event category">
+            <button
+              id="main-events-tab"
+              className="podium-tab"
+              type="button"
+              role="tab"
+              aria-selected={podiumTab === 'main'}
+              aria-controls="podium-events-panel"
+              tabIndex={podiumTab === 'main' ? 0 : -1}
+              onClick={() => setPodiumTab('main')}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                  event.preventDefault()
+                  setPodiumTab(podiumTab === 'main' ? 'extra' : 'main')
+                  document.getElementById(podiumTab === 'main' ? 'extra-events-tab' : 'main-events-tab')?.focus()
+                }
+              }}
+            >
+              Torneio Principal
+            </button>
+            <button
+              id="extra-events-tab"
+              className="podium-tab"
+              type="button"
+              role="tab"
+              aria-selected={podiumTab === 'extra'}
+              aria-controls="podium-events-panel"
+              tabIndex={podiumTab === 'extra' ? 0 : -1}
+              onClick={() => setPodiumTab('extra')}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                  event.preventDefault()
+                  setPodiumTab(podiumTab === 'extra' ? 'main' : 'extra')
+                  document.getElementById(podiumTab === 'extra' ? 'main-events-tab' : 'extra-events-tab')?.focus()
+                }
+              }}
+            >
+              Torneio Extra
+            </button>
+          </div>
           {loading ? <EmptyState>Loading results…</EmptyState> : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Player / entrant</th><th>Event</th><th>Tournament</th><th>Place</th></tr></thead>
-                <tbody>
-                  {(stats?.tournaments ?? []).flatMap((tournament) =>
-                    tournament.events.flatMap((event) => event.podiums.map((podium) => (
-                      <tr key={`${event.id}-${podium.entrantId}`}>
-                        <td>{podium.players.join(', ') || podium.entrantName}</td>
-                        <td>{event.name}</td>
+            <div
+              id="podium-events-panel"
+              className="table-wrap"
+              role="tabpanel"
+              aria-labelledby={podiumTab === 'main' ? 'main-events-tab' : 'extra-events-tab'}
+              tabIndex={0}
+            >
+              {podiumEvents.length > 0 ? (
+                <table>
+                  <thead><tr><th>Tournament</th><th>1st place</th><th>2nd place</th><th>3rd place</th></tr></thead>
+                  <tbody>
+                    {podiumEvents.map(({ tournament, event }) => (
+                      <tr key={event.id}>
                         <td><a href={`https://start.gg/tournament/${tournament.slug}`} target="_blank" rel="noreferrer">{tournament.name}</a></td>
-                        <td><span className={`place place-${podium.placement}`}>#{podium.placement}</span></td>
+                        <td>{placementNames(event, 1)}</td>
+                        <td>{placementNames(event, 2)}</td>
+                        <td>{placementNames(event, 3)}</td>
                       </tr>
-                    ))),
-                  )}
-                </tbody>
-              </table>
-              {stats?.podiumFinishes === 0 && <EmptyState>No podiums for this year yet.</EmptyState>}
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <EmptyState>No events in this category for this year yet.</EmptyState>
+              )}
             </div>
           )}
         </section>

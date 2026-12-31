@@ -55,6 +55,8 @@ export function createDatabase(filename: string): Database.Database {
       id TEXT PRIMARY KEY,
       tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
+      start_at INTEGER,
+      bracket_started INTEGER NOT NULL DEFAULT 0,
       videogame_name TEXT
     );
 
@@ -131,6 +133,25 @@ export function createDatabase(filename: string): Database.Database {
     CREATE INDEX IF NOT EXISTS character_selections_event_id_idx
       ON character_selections(event_id);
   `)
+
+  const eventColumns = db.pragma('table_info(events)') as Array<{ name: string }>
+  if (!eventColumns.some(({ name }) => name === 'start_at')) {
+    db.exec('ALTER TABLE events ADD COLUMN start_at INTEGER')
+  }
+  if (!eventColumns.some(({ name }) => name === 'bracket_started')) {
+    db.exec('ALTER TABLE events ADD COLUMN bracket_started INTEGER NOT NULL DEFAULT 0')
+    db.exec(`
+      UPDATE events
+      SET bracket_started = 1
+      WHERE EXISTS (
+        SELECT 1 FROM entrants
+        WHERE entrants.event_id = events.id AND entrants.placement IS NOT NULL
+      ) OR EXISTS (
+        SELECT 1 FROM character_selections
+        WHERE character_selections.event_id = events.id
+      )
+    `)
+  }
 
   return db
 }
@@ -440,8 +461,8 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
     )
 
     const insertEvent = db.prepare(`
-      INSERT INTO events (id, tournament_id, name, videogame_name)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+      VALUES (?, ?, ?, ?, ?, ?)
     `)
     const insertEntrant = db.prepare(`
       INSERT INTO entrants (id, event_id, name, placement)
@@ -468,6 +489,8 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
         event.id,
         tournament.tournament.id,
         event.name,
+        event.startAt,
+        Number(event.bracketStarted),
         event.videogameName,
       )
 
@@ -526,7 +549,8 @@ export function listYears(db: Database.Database): number[] {
 export function getEvents(db: Database.Database): EventRow[] {
   return db.prepare(`
     SELECT e.id, e.name, e.tournament_id, t.name AS tournament_name,
-      t.slug AS tournament_slug, t.start_at, e.videogame_name
+      t.slug AS tournament_slug, t.start_at, e.start_at AS event_start_at,
+      e.bracket_started, e.videogame_name
     FROM events e
     JOIN tournaments t ON t.id = e.tournament_id
     ORDER BY t.start_at DESC, e.name COLLATE NOCASE

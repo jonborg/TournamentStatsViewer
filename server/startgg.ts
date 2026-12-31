@@ -28,6 +28,11 @@ interface RawTournament {
   events: Array<{
     id: string
     name: string
+    startAt: number | null
+    phaseGroups: Array<{
+      startAt: number | null
+      wave: { startAt: number | null } | null
+    }> | null
     videogame: { name: string } | null
   }> | null
 }
@@ -70,6 +75,7 @@ interface RawSetPage {
     sets: {
       nodes: Array<{
         id: string
+      state: number
         games: Array<{
           id: string
           selections: Array<{
@@ -230,6 +236,13 @@ const TOURNAMENT_QUERY = `
       events(limit: 100) {
         id
         name
+        startAt
+        phaseGroups {
+          startAt
+          wave {
+            startAt
+          }
+        }
         videogame { name }
       }
     }
@@ -301,6 +314,7 @@ const SETS_QUERY = `
       sets(page: $page, perPage: $perPage) {
         nodes {
           id
+          state
           games {
             id
             selections {
@@ -417,6 +431,14 @@ function normalizeSlug(input: string): string {
   return slug
 }
 
+function eventStartAt(event: NonNullable<RawTournament['events']>[number]): number | null {
+  const phaseGroupStartAt = event.phaseGroups
+    ?.map(({ startAt, wave }) => startAt ?? wave?.startAt ?? null)
+    .filter((startAt): startAt is number => startAt !== null)
+    .sort((left, right) => left - right)[0]
+  return event.startAt ?? phaseGroupStartAt ?? null
+}
+
 function makeParticipant(raw: RawParticipant, entrantName: string): ImportedParticipant {
   const gamerTag = raw.gamerTag?.trim() || entrantName
   const normalizedTag = gamerTag.toLocaleLowerCase().replace(/\s+/g, ' ')
@@ -463,8 +485,12 @@ async function fetchEntrants(eventId: string): Promise<ImportedEntrant[]> {
   return entrants
 }
 
-async function fetchCharacterSelections(eventId: string): Promise<ImportedCharacterSelection[]> {
+async function fetchEventResults(eventId: string): Promise<{
+  selections: ImportedCharacterSelection[]
+  bracketStarted: boolean
+}> {
   const selections: ImportedCharacterSelection[] = []
+  let bracketStarted = false
   for (let page = 1; ; page += 1) {
     const data = await graphQL<RawSetPage>(SETS_QUERY, {
       eventId,
@@ -473,6 +499,7 @@ async function fetchCharacterSelections(eventId: string): Promise<ImportedCharac
     })
     const sets = data.event?.sets?.nodes ?? []
     for (const set of sets) {
+      if (set.state === 2 || set.state === 3) bracketStarted = true
       for (const game of set.games ?? []) {
         for (const selection of game.selections ?? []) {
           if (!selection.entrant?.id || !selection.character?.id || !selection.character.name) continue
@@ -488,7 +515,7 @@ async function fetchCharacterSelections(eventId: string): Promise<ImportedCharac
     }
     if (sets.length < PAGE_SIZE) break
   }
-  return selections
+  return { selections, bracketStarted }
 }
 
 export async function importTournament(input: string): Promise<TournamentImport> {
@@ -501,16 +528,17 @@ export async function importTournament(input: string): Promise<TournamentImport>
 
   const events: ImportedEvent[] = []
   for (const event of tournament.events ?? []) {
-    const [entrants, selections] = await Promise.all([
+    const [entrants, results] = await Promise.all([
       fetchEntrants(event.id),
-      fetchCharacterSelections(event.id),
+      fetchEventResults(event.id),
     ])
     events.push({
       id: String(event.id),
       name: event.name,
+      startAt: eventStartAt(event),
       videogameName: event.videogame?.name ?? null,
       entrants,
-      selections,
+      ...results,
     })
   }
 

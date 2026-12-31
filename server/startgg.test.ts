@@ -361,6 +361,8 @@ test('imports tournament entrants and recorded game character selections', async
   globalThis.fetch = async (_input, init) => {
     const request = JSON.parse(String(init?.body)) as { query: string }
     if (request.query.includes('TournamentForStats')) {
+      assert.match(request.query, /startAt/)
+      assert.match(request.query, /phaseGroups/)
       return Response.json({
         data: {
           tournament: {
@@ -368,7 +370,22 @@ test('imports tournament entrants and recorded game character selections', async
             name: 'PAA 2026',
             slug: 'paa-2026',
             startAt: Math.floor(Date.UTC(2026, 0, 1) / 1000),
-            events: [{ id: 'e26', name: 'Singles', videogame: { name: 'Example Game' } }],
+            events: [{
+              id: 'e26',
+              name: 'Singles',
+              startAt: null,
+              phaseGroups: [
+                {
+                  startAt: Math.floor(Date.UTC(2026, 0, 1, 16) / 1000),
+                  wave: null,
+                },
+                {
+                  startAt: null,
+                  wave: { startAt: Math.floor(Date.UTC(2026, 0, 1, 15) / 1000) },
+                },
+              ],
+              videogame: { name: 'Example Game' },
+            }],
           },
         },
       })
@@ -396,12 +413,14 @@ test('imports tournament entrants and recorded game character selections', async
       })
     }
     if (request.query.includes('EventSelectionsForStats')) {
+      assert.match(request.query, /state/)
       return Response.json({
         data: {
           event: {
             sets: {
               nodes: [{
                 id: 'set-1',
+                state: 3,
                 games: [{
                   id: 'game-1',
                   selections: [{
@@ -421,6 +440,8 @@ test('imports tournament entrants and recorded game character selections', async
 
   const imported = await importTournament('https://www.start.gg/tournament/paa-2026')
   assert.equal(imported.tournament.slug, 'paa-2026')
+  assert.equal(imported.events[0].startAt, Math.floor(Date.UTC(2026, 0, 1, 15) / 1000))
+  assert.equal(imported.events[0].bracketStarted, true)
   assert.equal(imported.events[0].entrants[0].placement, 1)
   assert.equal(imported.events[0].entrants[0].participants[0].playerId, 'player-1')
   assert.equal(imported.events[0].selections[0].characterName, 'Character A')
