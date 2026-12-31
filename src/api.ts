@@ -1,0 +1,103 @@
+export interface ApiStatus {
+  startggConfigured: boolean
+  tournamentCount: number
+  years: number[]
+}
+
+export interface PodiumEntry {
+  entrantId: string
+  entrantName: string
+  placement: number
+  players: string[]
+}
+
+export interface EventStats {
+  id: string
+  name: string
+  tournamentId: string
+  tournamentName: string
+  tournamentSlug: string
+  startAt: number | null
+  videogameName: string | null
+  podiums: PodiumEntry[]
+}
+
+export interface TournamentStats {
+  id: string
+  name: string
+  slug: string
+  startAt: number | null
+  events: EventStats[]
+}
+
+export interface PlayerStats {
+  id: string
+  gamerTag: string
+  tournamentCount: number
+  tournaments: Array<{
+    id: string
+    name: string
+    slug: string
+    startAt: number | null
+    events: string[]
+  }>
+}
+
+export interface DashboardStats {
+  year: number | 'all'
+  tournamentCount: number
+  eventCount: number
+  podiumFinishes: number
+  tournaments: TournamentStats[]
+  players: PlayerStats[]
+  characterUsage: Array<{
+    characterId: string
+    characterName: string
+    selections: number
+  }>
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...init?.headers,
+    },
+  })
+  const payload: unknown = await response.json()
+  if (!response.ok) {
+    const message = isApiError(payload)
+      ? payload.error
+      : `Request failed with HTTP ${response.status}.`
+    throw new Error(message)
+  }
+  return payload as T
+}
+
+function isApiError(payload: unknown): payload is { error: string } {
+  return typeof payload === 'object'
+    && payload !== null
+    && 'error' in payload
+    && typeof payload.error === 'string'
+}
+
+export function getApiStatus(): Promise<ApiStatus> {
+  return request<ApiStatus>('/api/status')
+}
+
+export function getDashboardStats(year: string): Promise<DashboardStats> {
+  return request<DashboardStats>(`/api/stats?year=${encodeURIComponent(year)}`)
+}
+
+export function syncTournament(slug: string): Promise<{
+  tournament: { name: string; slug: string }
+  eventCount: number
+  entrantCount: number
+  characterSelectionCount: number
+}> {
+  return request('/api/tournaments/sync', {
+    method: 'POST',
+    body: JSON.stringify({ slug }),
+  })
+}

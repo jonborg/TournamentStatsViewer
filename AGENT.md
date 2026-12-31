@@ -1,0 +1,38 @@
+# Agent Guide
+
+## Project goal
+
+Build a local-only Por Água Abaixo tournament statistics dashboard using start.gg data. The first supported views are event podiums, recorded character selections, and player entrant history, filterable by year or across all imported years.
+
+## Architecture
+
+- `src/` is the React + TypeScript UI. It calls only the local `/api` endpoints.
+- `server/` is the Node.js + Express API. It owns start.gg API access, pagination, data normalization, and aggregation.
+- `data/tournaments.sqlite` is the local SQLite cache. SQLite is an embedded database, not the backend server.
+- Vite proxies `/api` to the backend during development. Bind local services to loopback; this app is not intended to be publicly hosted.
+
+## Data and domain rules
+
+- Keep the start.gg token in `.env` as `STARTGG_API_TOKEN`. Never put it in frontend code, return it from an API endpoint, or commit `.env`.
+- Import tournaments by start.gg URL or slug. Re-importing a slug replaces its cached tournament data in one database transaction.
+- Paginate entrants and sets; do not assume a tournament fits on one API page.
+- Podiums are placements 1–3 per event. Team entrants are counted as one placing entrant.
+- Character usage counts the character selections recorded on individual games in start.gg sets. Missing selections are not inferred.
+- Player history is based on event entrant data. Do not label an entrant record as confirmed attendance.
+- Year filtering uses the tournament start timestamp in UTC. Keep the year filter open-ended so future all-year reports need no schema change.
+- Preserve start.gg IDs for players, tournaments, events, entrants, and selections wherever available.
+
+## Implementation conventions
+
+- Keep API token handling and start.gg GraphQL calls in `server/`.
+- Validate request inputs and surface actionable errors. Do not silently substitute empty or success-shaped results after API failures.
+- Keep database writes transactional so an unsuccessful import leaves the previous tournament snapshot intact.
+- Use TypeScript types rather than broad casts. Keep the UI responsive and accessible.
+- Add focused tests for data aggregation and edge cases when changing domain behavior.
+
+## Commands
+
+- `npm run dev` starts the local API and Vite UI.
+- `npm test` runs backend statistics tests.
+- `npm run typecheck` checks frontend and backend TypeScript.
+- `npm run build` creates the production frontend bundle.
