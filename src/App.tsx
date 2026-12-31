@@ -10,8 +10,9 @@ import { CharacterUsagePanel } from './features/character-usage/CharacterUsagePa
 import { PlayerHistoryPanel } from './features/player-history/PlayerHistoryPanel'
 import { PodiumPanel } from './features/podiums/PodiumPanel'
 import { StatCard } from './shared/components/StatCard'
+import { currentUtcYear } from './shared/utils/time'
 
-const CURRENT_YEAR = new Date().getUTCFullYear()
+const CURRENT_YEAR = currentUtcYear()
 const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 
 function App() {

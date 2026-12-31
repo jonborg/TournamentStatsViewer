@@ -14,6 +14,7 @@ import type {
   PodiumEntry,
   TournamentStats,
 } from './types.js'
+import { utcYearFromUnixSeconds } from '../src/shared/utils/time.js'
 
 export function parseYearFilter(value: unknown): number | 'all' {
   if (value === 'all' || value === undefined) return 'all'
@@ -25,7 +26,7 @@ export function parseYearFilter(value: unknown): number | 'all' {
 }
 
 function matchesYear(timestamp: number | null, year: number | 'all'): boolean {
-  return year === 'all' || (timestamp !== null && new Date(timestamp * 1000).getUTCFullYear() === year)
+  return year === 'all' || (timestamp !== null && utcYearFromUnixSeconds(timestamp) === year)
 }
 
 export function getDashboardStats(db: Database.Database, year: number | 'all'): DashboardStats {

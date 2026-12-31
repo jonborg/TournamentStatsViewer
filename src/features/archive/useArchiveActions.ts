@@ -6,6 +6,7 @@ import {
   syncTournament,
   type DiscoveryJob,
 } from '../../shared/api'
+import { secondsUntilTimestamp } from '../../shared/utils/time'
 
 function discoverySummary(job: DiscoveryJob): string {
   if (job.matchedTournamentCount === 0) {
@@ -114,7 +115,7 @@ export function useArchiveActions(year: string, onRefresh: (year: string) => Pro
 
   const rateLimitWaitSeconds = discoveryJob === null || discoveryJob.rateLimitWaitUntil === null
     ? null
-    : Math.max(0, Math.ceil(discoveryJob.rateLimitWaitUntil - Date.now() / 1_000))
+    : secondsUntilTimestamp(discoveryJob.rateLimitWaitUntil)
 
   return {
     slug,

@@ -14,10 +14,30 @@ import {
   getDiscoveryCursor,
   getDiscoveryJob,
   getNextDiscoveryTournament,
+  listYears,
   prepareDiscoveryJobResume,
   saveDiscoveryPage,
   startDiscoveryTournament,
 } from './db.js'
+import { utcYearStartUnixSeconds } from '../src/shared/utils/time.js'
+
+test('lists available years using UTC timestamp boundaries', () => {
+  const db = createDatabase(':memory:')
+  try {
+    const insertTournament = db.prepare(`
+      INSERT INTO tournaments (id, name, slug, start_at, synced_at)
+      VALUES (?, ?, ?, ?, ?)
+    `)
+    insertTournament.run('t-2023', '2023', '2023', utcYearStartUnixSeconds(2024) - 1, 0)
+    insertTournament.run('t-2024', '2024', '2024', utcYearStartUnixSeconds(2024), 0)
+    insertTournament.run('t-2024b', '2024 duplicate', '2024b', utcYearStartUnixSeconds(2024) + 1, 0)
+    insertTournament.run('t-2025', '2025', '2025', utcYearStartUnixSeconds(2025), 0)
+
+    assert.deepEqual(listYears(db), [2025, 2024, 2023])
+  } finally {
+    db.close()
+  }
+})
 
 test('adds event schedule and bracket progress columns to existing databases', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'tournament-stats-'))

@@ -1,3 +1,5 @@
+import { unixSecondsToDate } from './shared/utils/time.js'
+
 const EVENT_START_TIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Lisbon',
   hour: '2-digit',
@@ -10,5 +12,5 @@ export function isMainEvent(event: { name: string; startAt: number | null }): bo
   if (/amateur bracket/i.test(event.name)) return false
 
   return event.startAt !== null
-    && EVENT_START_TIME_FORMATTER.format(new Date(event.startAt * 1000)) === '15:00'
+    && EVENT_START_TIME_FORMATTER.format(unixSecondsToDate(event.startAt)) === '15:00'
 }

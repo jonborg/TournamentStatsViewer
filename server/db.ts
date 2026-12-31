@@ -10,6 +10,10 @@ import type {
   PaaTournament,
   TournamentImport,
 } from './types.js'
+import {
+  currentUnixTimestamp,
+  utcYearFromUnixSeconds,
+} from '../src/shared/utils/time.js'
 
 interface DiscoveryJobRow {
   id: string
@@ -457,7 +461,7 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
       tournament.tournament.name,
       tournament.tournament.slug,
       tournament.tournament.startAt,
-      Math.floor(Date.now() / 1000),
+      currentUnixTimestamp(),
     )
 
     const insertEvent = db.prepare(`
@@ -538,12 +542,16 @@ export function listTournaments(db: Database.Database) {
 
 export function listYears(db: Database.Database): number[] {
   const rows = db.prepare(`
-    SELECT DISTINCT CAST(strftime('%Y', start_at, 'unixepoch') AS INTEGER) AS year
+    SELECT DISTINCT start_at
     FROM tournaments
     WHERE start_at IS NOT NULL
-    ORDER BY year DESC
-  `).all() as Array<{ year: number | null }>
-  return rows.flatMap(({ year }) => year === null ? [] : [year])
+  `).all() as Array<{ start_at: number }>
+  const years = new Set<number>()
+  for (const { start_at } of rows) {
+    const year = utcYearFromUnixSeconds(start_at)
+    if (year !== null) years.add(year)
+  }
+  return [...years].sort((left, right) => right - left)
 }
 
 export function getEvents(db: Database.Database): EventRow[] {

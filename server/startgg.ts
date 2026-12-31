@@ -7,6 +7,22 @@ import type {
   PaaTournament,
   TournamentImport,
 } from './types.js'
+import {
+  CURRENT_USER_QUERY,
+  ENTRANTS_QUERY,
+  ownerTournamentsQuery,
+  SETS_QUERY,
+  TOURNAMENT_QUERY,
+} from './startggQueries.js'
+import {
+  currentTimeMilliseconds,
+  currentUtcYear,
+  delay,
+  millisecondsUntilTimestamp,
+  retryAfterMilliseconds,
+  utcYearFromUnixSeconds,
+  utcYearStartUnixSeconds,
+} from '../src/shared/utils/time.js'
 
 const STARTGG_API_URL = 'https://api.start.gg/gql/alpha'
 const PAGE_SIZE = 100
@@ -14,6 +30,11 @@ const REQUEST_INTERVAL_MS = 1_000
 const INITIAL_RATE_LIMIT_BACKOFF_MS = 1_000
 const MAX_RATE_LIMIT_BACKOFF_MS = 60_000
 const PAA_OWNER_SLUG_PREFIX = /^tournament\/por-gua-abaixo-\d+-/i
+
+enum StartggSetState {
+  Active = 2,
+  Completed = 3,
+}
 
 interface GraphQLResponse<T> {
   data?: T
@@ -97,26 +118,6 @@ function apiToken(): string {
   return token
 }
 
-async function delay(milliseconds: number): Promise<void> {
-  const maximumTimeout = 2_147_483_647
-  let remaining = milliseconds
-  while (remaining > 0) {
-    const chunk = Math.min(remaining, maximumTimeout)
-    await new Promise<void>((resolve) => setTimeout(resolve, chunk))
-    remaining -= chunk
-  }
-}
-
-function retryAfterMilliseconds(value: string | null, now: number): number | null {
-  if (value === null) return null
-  const seconds = Number(value)
-  if (value.trim() !== '' && Number.isFinite(seconds)) {
-    return Math.max(0, seconds * 1_000)
-  }
-  const date = Date.parse(value)
-  return Number.isFinite(date) ? Math.max(0, date - now) : null
-}
-
 function isRateLimitError(payload: GraphQLResponse<unknown> | undefined): boolean {
   return payload?.errors?.some(({ message }) => /rate limit exceeded/i.test(message)) ?? false
 }
@@ -132,7 +133,7 @@ export function createGraphQLClient(options: GraphQLClientOptions = {}) {
   const interval = options.minimumRequestIntervalMs ?? REQUEST_INTERVAL_MS
   const fetchRequest = options.fetchRequest ?? ((input, init) => fetch(input, init))
   const sleep = options.sleep ?? delay
-  const now = options.now ?? Date.now
+  const now = options.now ?? currentTimeMilliseconds
   let queued: Promise<void> = Promise.resolve()
   let nextRequestAt = 0
   let rateLimitWaitListener: ((waitUntil: number | null) => void) | null = null
@@ -145,7 +146,7 @@ export function createGraphQLClient(options: GraphQLClientOptions = {}) {
     let backoff = INITIAL_RATE_LIMIT_BACKOFF_MS
 
     while (true) {
-      const pacingDelay = Math.max(0, nextRequestAt - now())
+      const pacingDelay = millisecondsUntilTimestamp(nextRequestAt, now())
       if (pacingDelay > 0) await sleep(pacingDelay)
       nextRequestAt = now() + interval
 
@@ -223,114 +224,11 @@ export function setStartggRateLimitWaitListener(
 }
 
 export function waitForStartggRateLimitUntil(waitUntil: number): Promise<void> {
-  return delay(Math.max(0, waitUntil - Date.now()))
+  return delay(millisecondsUntilTimestamp(waitUntil))
 }
-
-const TOURNAMENT_QUERY = `
-  query TournamentForStats($slug: String!) {
-    tournament(slug: $slug) {
-      id
-      name
-      slug
-      startAt
-      events(limit: 100) {
-        id
-        name
-        startAt
-        phaseGroups {
-          startAt
-          wave {
-            startAt
-          }
-        }
-        videogame { name }
-      }
-    }
-  }
-`
-
-const CURRENT_USER_QUERY = `
-  query CurrentUserForTournamentDiscovery {
-    currentUser {
-      id
-    }
-  }
-`
-
-function ownerTournamentsQuery(timeFilter: 'past' | 'upcoming'): string {
-  return `
-    query OwnerTournamentsForStats(
-      $ownerId: ID!,
-      $page: Int!,
-      $perPage: Int!,
-      $afterDate: Timestamp!,
-      $beforeDate: Timestamp!
-    ) {
-      tournaments(query: {
-        page: $page,
-        perPage: $perPage,
-        filter: {
-          ownerId: $ownerId,
-          afterDate: $afterDate,
-          beforeDate: $beforeDate,
-          ${timeFilter}: true
-        }
-      }) {
-        nodes {
-          id
-          name
-          slug
-          startAt
-        }
-      }
-    }
-  `
-}
-
-const ENTRANTS_QUERY = `
-  query EventEntrantsForStats($eventId: ID!, $page: Int!, $perPage: Int!) {
-    event(id: $eventId) {
-      entrants(query: { page: $page, perPage: $perPage }) {
-        nodes {
-          id
-          name
-          standing { placement }
-          participants {
-            id
-            gamerTag
-            checkedIn
-            verified
-            player { id }
-          }
-        }
-      }
-    }
-  }
-`
-
-const SETS_QUERY = `
-  query EventSelectionsForStats($eventId: ID!, $page: Int!, $perPage: Int!) {
-    event(id: $eventId) {
-      sets(page: $page, perPage: $perPage) {
-        nodes {
-          id
-          state
-          games {
-            id
-            selections {
-              id
-              entrant { id }
-              character { id name }
-            }
-          }
-        }
-      }
-    }
-  }
-`
 
 export function getPaaTournamentTimeFilters(year: number): Array<'past' | 'upcoming'> {
-  const currentYear = new Date().getUTCFullYear()
+  const currentYear = currentUtcYear()
   return year < currentYear
     ? ['past']
     : year > currentYear
@@ -354,8 +252,8 @@ export async function getPaaTournamentsForYear(
 
   const timeFilters = options.timeFilters ?? getPaaTournamentTimeFilters(year)
   const cursor = options.cursor ?? { filterIndex: 0, page: 1 }
-  const afterDate = Math.floor(Date.UTC(year, 0, 1) / 1000) - 1
-  const beforeDate = Math.floor(Date.UTC(year + 1, 0, 1) / 1000) + 1
+  const afterDate = utcYearStartUnixSeconds(year) - 1
+  const beforeDate = utcYearStartUnixSeconds(year + 1) + 1
   const tournaments = new Map<string, PaaTournament>()
 
   for (let filterIndex = cursor.filterIndex; filterIndex < timeFilters.length; filterIndex += 1) {
@@ -379,7 +277,7 @@ export async function getPaaTournamentsForYear(
         if (!PAA_OWNER_SLUG_PREFIX.test(tournament.slug)) continue
         if (
           tournament.startAt !== null
-          && new Date(tournament.startAt * 1000).getUTCFullYear() === year
+          && utcYearFromUnixSeconds(tournament.startAt) === year
         ) {
           tournaments.set(tournament.id, tournament)
           matchingPage.push(tournament)
@@ -499,7 +397,12 @@ async function fetchEventResults(eventId: string): Promise<{
     })
     const sets = data.event?.sets?.nodes ?? []
     for (const set of sets) {
-      if (set.state === 2 || set.state === 3) bracketStarted = true
+      if (
+        set.state === StartggSetState.Active
+        || set.state === StartggSetState.Completed
+      ) {
+        bracketStarted = true
+      }
       for (const game of set.games ?? []) {
         for (const selection of game.selections ?? []) {
           if (!selection.entrant?.id || !selection.character?.id || !selection.character.name) continue
