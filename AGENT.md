@@ -30,6 +30,12 @@ Build a local-only Por Água Abaixo tournament statistics dashboard using start.
 - Use TypeScript types rather than broad casts. Keep the UI responsive and accessible.
 - Add focused tests for data aggregation and edge cases when changing domain behavior.
 
+## Communication style
+
+- Use concise, direct wording by default. Lead with the answer and omit filler or repeated context.
+- Preserve technical accuracy, caveats, actionable steps, and exact code, commands, paths, identifiers, numbers, and error text.
+- Use full, clear prose when brevity could make instructions ambiguous, obscure safety concerns, or reduce accessibility. Follow requests for normal or more detailed wording.
+
 ## Commands
 
 - `npm run dev` starts the local API and Vite UI.
