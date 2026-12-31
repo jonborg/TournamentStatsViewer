@@ -1,0 +1,6 @@
+.character-list { display: grid; }
+.character-row { display: flex; align-items: center; gap: 12px; padding: 14px 2px; border-bottom: 1px solid var(--line); }
+.character-rank { color: #65758c; font: 11px 'DM Mono', monospace; }
+.character-name { flex: 1; font-size: 13px; }
+.character-count { min-width: 32px; color: var(--teal); text-align: right; font: 500 13px 'DM Mono', monospace; }
+.footnote { margin: 14px 0 0; color: #77869b; font-size: 10px; line-height: 1.5; }
