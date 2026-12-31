@@ -1,0 +1,5 @@
+.player-panel { margin-top: 15px; }
+.player-name { color: #fff; font-weight: 600; white-space: nowrap; }
+.history-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.history-list a { display: inline-flex; flex-direction: column; gap: 3px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; text-decoration: none; }
+.history-list a span { color: var(--muted); font: 10px 'DM Mono', monospace; }

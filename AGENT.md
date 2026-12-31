@@ -7,6 +7,9 @@ Build a local-only Por Água Abaixo tournament statistics dashboard using start.
 ## Architecture
 
 - `src/` is the React + TypeScript UI. It calls only the local `/api` endpoints.
+- `src/features/` groups UI by capability so future tabs can compose existing feature views.
+- `src/shared/` contains reusable API contracts, UI components, and utilities.
+- `src/styles/` contains app-wide styling; feature-specific styles live with their feature.
 - `server/` is the Node.js + Express API. It owns start.gg API access, pagination, data normalization, and aggregation.
 - `data/tournaments.sqlite` is the local SQLite cache. SQLite is an embedded database, not the backend server.
 - Vite proxies `/api` to the backend during development. Bind local services to loopback; this app is not intended to be publicly hosted.
