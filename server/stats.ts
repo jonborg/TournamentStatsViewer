@@ -516,6 +516,7 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
   }
 
   const grandFinalCounts = new Map<string, RoundsStats['grandFinals'][number]>()
+  const gameTenWins: RoundsStats['gameTenWins'] = []
   const winRateCounts = new Map<string, {
     playerId: string
     gamerTag: string
@@ -536,6 +537,18 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
   const completedSets = sets.filter((set) =>
     set.state === COMPLETED_SET_STATE && set.is_dq === 0,
   )
+  const roundGames = getRoundGames(db)
+  const gameWinnersBySet = new Map<string, Map<number, string>>()
+  for (const game of roundGames) {
+    if (game.winner_entrant_id === null) continue
+    let winners = gameWinnersBySet.get(game.set_id)
+    if (!winners) {
+      winners = new Map()
+      gameWinnersBySet.set(game.set_id, winners)
+    }
+    winners.set(game.order_num, game.winner_entrant_id)
+  }
+
   const grandFinalSets = completedSets.filter((set) =>
     set.round_text !== null
     && /grand\s*final/i.test(set.round_text)
@@ -689,6 +702,25 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
           .grandFinalsWonCausingReset += 1
       }
     }
+    const grandFinalGameFiveWinner = priorFinal
+      ? gameWinnersBySet.get(priorFinal.id)?.get(5)
+      : undefined
+    const resetGameFiveWinner = gameWinnersBySet.get(set.id)?.get(5)
+    if (priorFinal && grandFinalGameFiveWinner && resetGameFiveWinner) {
+      const resetCauserPlayerIds = new Set(
+        entrantsBySet.get(priorFinal.id)?.get(grandFinalGameFiveWinner)?.keys() ?? [],
+      )
+      for (const player of entrants.get(resetGameFiveWinner)?.values() ?? []) {
+        gameTenWins.push({
+          setId: set.id,
+          tournamentName: set.tournament_name,
+          eventName: set.event_name,
+          playerId: player.playerId,
+          gamerTag: player.gamerTag,
+          causedReset: resetCauserPlayerIds.has(player.playerId),
+        })
+      }
+    }
     if (set.winner_entrant_id !== null) {
       for (const player of entrants.get(set.winner_entrant_id)?.values() ?? []) {
         const stats = getGrandFinalPlayer(grandFinalCounts, player.playerId, player.gamerTag)
@@ -700,7 +732,7 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
     }
   }
 
-  for (const game of getRoundGames(db)) {
+  for (const game of roundGames) {
     const set = setsById.get(game.set_id)
     if (
       !set
@@ -723,6 +755,12 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
         || left.gamerTag.localeCompare(right.gamerTag)
         || left.playerId.localeCompare(right.playerId))
       .slice(0, ROUNDS_RESULTS_LIMIT),
+    gameTenWins: gameTenWins.sort((left, right) =>
+      left.tournamentName.localeCompare(right.tournamentName)
+      || left.eventName.localeCompare(right.eventName)
+      || left.setId.localeCompare(right.setId)
+      || left.gamerTag.localeCompare(right.gamerTag)
+      || left.playerId.localeCompare(right.playerId)),
     topWinRate: [...winRateCounts.values()]
       .map((player) => {
         const setsPlayed = player.wins + player.losses

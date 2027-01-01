@@ -54,6 +54,14 @@ export interface RoundsStats {
     grandFinalResetsWon: number
     grandFinalResetsWonCausedByPlayer: number
   }>
+  gameTenWins: Array<{
+    setId: string
+    tournamentName: string
+    eventName: string
+    playerId: string
+    gamerTag: string
+    causedReset: boolean
+  }>
   topWinRate: Array<{
     playerId: string
     gamerTag: string

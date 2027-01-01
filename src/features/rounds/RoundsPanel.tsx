@@ -60,6 +60,28 @@ export function RoundsPanel({
       </section>
 
       <section className="panel">
+        <PanelHeading title="Game 10 wins" detail="Game 5 of Grand Finals reset after a Game 5 Grand Finals · all results" />
+        {loading ? <EmptyState>Loading rounds…</EmptyState> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Tournament</th><th>Event</th><th>Player</th><th>Caused the reset?</th></tr></thead>
+              <tbody>
+                {(rounds?.gameTenWins ?? []).map((game) => (
+                  <tr key={`${game.setId}-${game.playerId}`}>
+                    <td>{game.tournamentName}</td>
+                    <td>{game.eventName}</td>
+                    <td className="rounds-player">{game.gamerTag}</td>
+                    <td>{game.causedReset ? 'Yes' : 'No'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!rounds?.gameTenWins.length && <EmptyState>No ten-game Grand Final sets for this year. Re-sync tournaments to import game winners.</EmptyState>}
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
         <PanelHeading title="Top win rate" detail="Completed set win rate · top 10 players" />
         {loading ? <EmptyState>Loading rounds…</EmptyState> : (
           <div className="table-wrap">
@@ -101,6 +123,26 @@ export function RoundsPanel({
       </section>
 
       <section className="panel">
+        <PanelHeading title="Game 5 wins" detail="Individual Game 5 winners · top 10 players" />
+        {loading ? <EmptyState>Loading rounds…</EmptyState> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Rank</th><th>Player</th><th>Wins</th></tr></thead>
+              <tbody>
+                {(rounds?.gameFiveWins ?? []).map((player, index) => (
+                  <tr key={player.playerId}>
+                    <td>{index + 1}</td><td className="rounds-player">{player.gamerTag}</td>
+                    <td>{player.wins}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!rounds?.gameFiveWins.length && <EmptyState>No Game 5 results for this year. Re-sync tournaments to import game winners.</EmptyState>}
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
         <PanelHeading title="Most played head-to-head" detail="Completed sets · top 10 matchups" />
         {loading ? <EmptyState>Loading rounds…</EmptyState> : (
           <div className="table-wrap">
@@ -117,26 +159,6 @@ export function RoundsPanel({
               </tbody>
             </table>
             {!rounds?.headToHeads.length && <EmptyState>No head-to-head set data for this year. Re-sync tournaments to import sets.</EmptyState>}
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
-        <PanelHeading title="Game 5 wins" detail="Individual Game 5 winners · top 10 players" />
-        {loading ? <EmptyState>Loading rounds…</EmptyState> : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Rank</th><th>Player</th><th>Wins</th></tr></thead>
-              <tbody>
-                {(rounds?.gameFiveWins ?? []).map((player, index) => (
-                  <tr key={player.playerId}>
-                    <td>{index + 1}</td><td className="rounds-player">{player.gamerTag}</td>
-                    <td>{player.wins}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!rounds?.gameFiveWins.length && <EmptyState>No Game 5 results for this year. Re-sync tournaments to import game winners.</EmptyState>}
           </div>
         )}
       </section>
