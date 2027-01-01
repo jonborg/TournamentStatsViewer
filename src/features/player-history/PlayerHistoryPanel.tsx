@@ -14,8 +14,8 @@ export function PlayerHistoryPanel({
 }) {
   return (
     <section className="panel player-panel">
-      <PanelHeading title="Participants" detail="Tournament participation from entrant data" />
-      {loading ? <EmptyState>Loading participants…</EmptyState> : (
+      <PanelHeading title="Participations" detail="Tournament participation from entrant data" />
+      {loading ? <EmptyState>Loading participations…</EmptyState> : (
         <div className="table-wrap">
           <table>
             <thead><tr><th>Player</th><th>Participations</th><th>Tournaments</th></tr></thead>
@@ -44,7 +44,7 @@ export function PlayerHistoryPanel({
               ))}
             </tbody>
           </table>
-          {stats?.players.length === 0 && <EmptyState>No participants for this year yet.</EmptyState>}
+          {stats?.players.length === 0 && <EmptyState>No participations for this year yet.</EmptyState>}
         </div>
       )}
     </section>
