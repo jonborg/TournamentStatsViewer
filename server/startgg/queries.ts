@@ -66,6 +66,7 @@ export const ENTRANTS_QUERY = `
         nodes {
           id
           name
+          initialSeedNum
           standing { placement }
           participants {
             id
@@ -94,6 +95,11 @@ export const SETS_QUERY = `
           completedAt
           vodUrl
           stream { id }
+          phaseGroup {
+            phase {
+              bracketType
+            }
+          }
           slots {
             entrant { id }
           }

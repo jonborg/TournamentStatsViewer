@@ -38,6 +38,11 @@ test('starts a persisted discovery job and exposes its completion status', async
         headToHeads: unknown[]
         longestSets: unknown[]
       }
+      upsets: {
+        topUpsets: unknown[]
+        topRuns: unknown[]
+        longestLosersRuns: unknown[]
+      }
     }
     assert.deepEqual(statsPayload.rounds, {
       grandFinals: [],
@@ -45,6 +50,11 @@ test('starts a persisted discovery job and exposes its completion status', async
       gameFiveWins: [],
       headToHeads: [],
       longestSets: [],
+    })
+    assert.deepEqual(statsPayload.upsets, {
+      topUpsets: [],
+      topRuns: [],
+      longestLosersRuns: [],
     })
 
     const year = new Date().getUTCFullYear() + 1

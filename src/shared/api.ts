@@ -76,6 +76,42 @@ export interface RoundsStats {
   }>
 }
 
+export interface UpsetsStats {
+  topUpsets: Array<{
+    setId: string
+    tournamentName: string
+    tournamentSlug: string
+    eventName: string
+    roundText: string | null
+    winnerName: string
+    winnerSeed: number
+    loserName: string
+    loserSeed: number
+    upsetFactor: number
+  }>
+  topRuns: Array<{
+    playerId: string
+    gamerTag: string
+    eventId: string
+    tournamentName: string
+    tournamentSlug: string
+    eventName: string
+    upsetFactor: number
+    upsetWins: number
+  }>
+  longestLosersRuns: Array<{
+    playerId: string
+    gamerTag: string
+    eventId: string
+    tournamentName: string
+    tournamentSlug: string
+    eventName: string
+    consecutiveWins: number
+    startRound: string
+    endRound: string
+  }>
+}
+
 export interface DashboardStats {
   year: number | 'all'
   tournamentCount: number
@@ -112,6 +148,7 @@ export interface DashboardStats {
     games: number
   }>
   rounds: RoundsStats
+  upsets: UpsetsStats
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

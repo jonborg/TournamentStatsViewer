@@ -68,7 +68,8 @@ export function createDatabase(filename: string): Database.Database {
       id TEXT PRIMARY KEY,
       event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
-      placement INTEGER
+      placement INTEGER,
+      seed INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS players (
@@ -105,6 +106,7 @@ export function createDatabase(filename: string): Database.Database {
       event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
       state INTEGER NOT NULL,
       round_text TEXT,
+      bracket_type TEXT,
       is_dq INTEGER NOT NULL DEFAULT 0,
       winner_entrant_id TEXT REFERENCES entrants(id) ON DELETE SET NULL,
       started_at INTEGER,
@@ -177,7 +179,14 @@ export function createDatabase(filename: string): Database.Database {
   `)
 
   const eventColumns = db.pragma('table_info(events)') as Array<{ name: string }>
+  const entrantColumns = db.pragma('table_info(entrants)') as Array<{ name: string }>
   const setColumns = db.pragma('table_info(sets)') as Array<{ name: string }>
+  if (!entrantColumns.some(({ name }) => name === 'seed')) {
+    db.exec('ALTER TABLE entrants ADD COLUMN seed INTEGER')
+  }
+  if (!setColumns.some(({ name }) => name === 'bracket_type')) {
+    db.exec('ALTER TABLE sets ADD COLUMN bracket_type TEXT')
+  }
   if (!setColumns.some(({ name }) => name === 'is_dq')) {
     db.exec('ALTER TABLE sets ADD COLUMN is_dq INTEGER NOT NULL DEFAULT 0')
   }
@@ -514,8 +523,8 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
       VALUES (?, ?, ?, ?, ?, ?)
     `)
     const insertEntrant = db.prepare(`
-      INSERT INTO entrants (id, event_id, name, placement)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO entrants (id, event_id, name, placement, seed)
+      VALUES (?, ?, ?, ?, ?)
     `)
     const insertPlayer = db.prepare(`
       INSERT INTO players (id, gamer_tag)
@@ -538,8 +547,8 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
     `)
     const insertSet = db.prepare(`
       INSERT INTO sets
-        (id, event_id, state, round_text, is_dq, winner_entrant_id, started_at, completed_at, went_on_stream)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (id, event_id, state, round_text, bracket_type, is_dq, winner_entrant_id, started_at, completed_at, went_on_stream)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     const insertSetEntrant = db.prepare(`
       INSERT OR IGNORE INTO set_entrants (set_id, entrant_id)
@@ -561,7 +570,7 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
       )
 
       for (const entrant of event.entrants) {
-        insertEntrant.run(entrant.id, event.id, entrant.name, entrant.placement)
+        insertEntrant.run(entrant.id, event.id, entrant.name, entrant.placement, entrant.seed)
         for (const participant of entrant.participants) {
           insertPlayer.run(participant.playerId, participant.gamerTag)
           insertEntrantPlayer.run(
@@ -579,6 +588,7 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
           event.id,
           set.state,
           set.roundText,
+          set.bracketType,
           Number(set.isDq),
           set.winnerEntrantId,
           set.startedAt,
@@ -719,6 +729,7 @@ export interface RoundSetRow {
   tournament_start_at: number | null
   state: number
   round_text: string | null
+  bracket_type: number | string | null
   is_dq: number
   winner_entrant_id: string | null
   started_at: number | null
@@ -730,13 +741,39 @@ export function getRoundSets(db: Database.Database): RoundSetRow[] {
   return db.prepare(`
     SELECT s.id, s.event_id, e.name AS event_name, e.start_at AS event_start_at,
       t.name AS tournament_name, t.slug AS tournament_slug,
-      t.start_at AS tournament_start_at, s.state, s.round_text,
+      t.start_at AS tournament_start_at, s.state, s.round_text, s.bracket_type,
       s.is_dq, s.winner_entrant_id, s.started_at, s.completed_at, s.went_on_stream
     FROM sets s
     JOIN events e ON e.id = s.event_id
     JOIN tournaments t ON t.id = e.tournament_id
     ORDER BY t.start_at DESC, e.name COLLATE NOCASE
   `).all() as RoundSetRow[]
+}
+
+export function getUpsetSetEntrants(db: Database.Database): Array<{
+  set_id: string
+  entrant_id: string
+  entrant_name: string
+  seed: number | null
+  player_id: string | null
+  gamer_tag: string | null
+}> {
+  return db.prepare(`
+    SELECT se.set_id, n.id AS entrant_id, n.name AS entrant_name, n.seed,
+      p.id AS player_id, p.gamer_tag
+    FROM set_entrants se
+    JOIN entrants n ON n.id = se.entrant_id
+    LEFT JOIN entrant_players ep ON ep.entrant_id = n.id
+    LEFT JOIN players p ON p.id = ep.player_id
+    ORDER BY n.name COLLATE NOCASE, p.gamer_tag COLLATE NOCASE
+  `).all() as Array<{
+    set_id: string
+    entrant_id: string
+    entrant_name: string
+    seed: number | null
+    player_id: string | null
+    gamer_tag: string | null
+  }>
 }
 
 export function getRoundSetEntrants(db: Database.Database): Array<{

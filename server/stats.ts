@@ -6,6 +6,7 @@ import {
   getRoundGames,
   getRoundSetEntrants,
   getRoundSets,
+  getUpsetSetEntrants,
   getStageSelections,
   listYears,
 } from './db.js'
@@ -19,12 +20,19 @@ import type {
   RoundsStats,
   StageUsage,
   TournamentStats,
+  UpsetsStats,
 } from './types.js'
 import { isMainEvent } from '../src/eventClassification.js'
+import { tournamentEditionNumber } from '../src/shared/utils/tournamentEdition.js'
 import { utcYearFromUnixSeconds } from '../src/shared/utils/time.js'
 
 const COMPLETED_SET_STATE = 3
 const ROUNDS_RESULTS_LIMIT = 10
+const DOUBLE_ELIMINATION_BRACKET_TYPE = 'DOUBLE_ELIMINATION'
+
+function isDoubleEliminationBracketType(bracketType: number | string | null): boolean {
+  return bracketType === DOUBLE_ELIMINATION_BRACKET_TYPE || bracketType === 2
+}
 
 export function parseYearFilter(value: unknown): number | 'all' {
   if (value === 'all' || value === undefined) return 'all'
@@ -99,6 +107,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   const characterUsage = buildCharacterUsage(db, year)
   const stageUsage = buildStageUsage(db, year)
   const rounds = buildRoundsStats(db, year)
+  const upsets = buildUpsetsStats(db, year)
   const tournaments = [...tournamentMap.values()]
     .sort((left, right) => (right.startAt ?? 0) - (left.startAt ?? 0))
 
@@ -112,7 +121,218 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
     characterUsage,
     stageUsage,
     rounds,
+    upsets,
   }
+}
+
+export function seedTier(seed: number): number {
+  if (!Number.isInteger(seed) || seed < 1) {
+    throw new Error('Seed must be an integer greater than or equal to 1.')
+  }
+  if (seed <= 4) return seed - 1
+
+  const seedValue = BigInt(seed)
+  let remaining = seedValue - 1n
+  let k = 0n
+  while (remaining > 1n) {
+    remaining >>= 1n
+    k += 1n
+  }
+  const midpoint = (1n << k) + (1n << (k - 1n))
+  return seedValue <= midpoint ? Number(2n * k) : Number(2n * k + 1n)
+}
+
+type UpsetEntrant = {
+  entrantId: string
+  entrantName: string
+  seed: number | null
+  players: Map<string, { playerId: string; gamerTag: string }>
+}
+
+function buildUpsetsStats(db: Database.Database, year: number | 'all'): UpsetsStats {
+  const entrantsBySet = new Map<string, Map<string, UpsetEntrant>>()
+  for (const row of getUpsetSetEntrants(db)) {
+    let entrants = entrantsBySet.get(row.set_id)
+    if (!entrants) {
+      entrants = new Map()
+      entrantsBySet.set(row.set_id, entrants)
+    }
+    let entrant = entrants.get(row.entrant_id)
+    if (!entrant) {
+      entrant = {
+        entrantId: row.entrant_id,
+        entrantName: row.entrant_name,
+        seed: row.seed,
+        players: new Map(),
+      }
+      entrants.set(row.entrant_id, entrant)
+    }
+    if (row.player_id !== null && row.gamer_tag !== null) {
+      entrant.players.set(row.player_id, {
+        playerId: row.player_id,
+        gamerTag: row.gamer_tag,
+      })
+    }
+  }
+
+  const topUpsets: UpsetsStats['topUpsets'] = []
+  const runs = new Map<string, UpsetsStats['topRuns'][number]>()
+  const sets = getRoundSets(db).filter((set) => matchesYear(set.tournament_start_at, year))
+  for (const set of sets) {
+    if (
+      !isDoubleEliminationBracketType(set.bracket_type)
+      || set.state !== COMPLETED_SET_STATE
+      || set.is_dq !== 0
+      || set.winner_entrant_id === null
+    ) continue
+    const entrants = [...(entrantsBySet.get(set.id)?.values() ?? [])]
+    if (entrants.length !== 2) continue
+    const winner = entrants.find(({ entrantId }) => entrantId === set.winner_entrant_id)
+    const loser = entrants.find(({ entrantId }) => entrantId !== set.winner_entrant_id)
+    if (
+      !winner
+      || !loser
+      || winner.seed === null
+      || loser.seed === null
+      || !Number.isInteger(winner.seed)
+      || !Number.isInteger(loser.seed)
+      || winner.seed < 1
+      || loser.seed < 1
+    ) continue
+
+    const upsetFactor = Math.max(0, seedTier(winner.seed) - seedTier(loser.seed))
+    if (upsetFactor === 0) continue
+    topUpsets.push({
+      setId: set.id,
+      tournamentName: set.tournament_name,
+      tournamentSlug: set.tournament_slug,
+      eventName: set.event_name,
+      roundText: set.round_text,
+      winnerName: winner.entrantName,
+      winnerSeed: winner.seed,
+      loserName: loser.entrantName,
+      loserSeed: loser.seed,
+      upsetFactor,
+    })
+
+    for (const player of winner.players.values()) {
+      const key = `${set.event_id}\u0000${player.playerId}`
+      const run = runs.get(key)
+      if (run) {
+        run.upsetFactor += upsetFactor
+        run.upsetWins += 1
+      } else {
+        runs.set(key, {
+          playerId: player.playerId,
+          gamerTag: player.gamerTag,
+          eventId: set.event_id,
+          tournamentName: set.tournament_name,
+          tournamentSlug: set.tournament_slug,
+          eventName: set.event_name,
+          upsetFactor,
+          upsetWins: 1,
+        })
+      }
+    }
+  }
+
+  const longestLosersRuns = buildLongestLosersRuns(sets, entrantsBySet)
+  return {
+    topUpsets: topUpsets
+      .sort((left, right) => right.upsetFactor - left.upsetFactor
+        || left.tournamentName.localeCompare(right.tournamentName)
+        || left.eventName.localeCompare(right.eventName)
+        || left.setId.localeCompare(right.setId))
+      .slice(0, ROUNDS_RESULTS_LIMIT),
+    topRuns: [...runs.values()]
+      .sort((left, right) => right.upsetFactor - left.upsetFactor
+        || right.upsetWins - left.upsetWins
+        || left.gamerTag.localeCompare(right.gamerTag)
+        || left.tournamentName.localeCompare(right.tournamentName)
+        || left.eventName.localeCompare(right.eventName)
+        || left.eventId.localeCompare(right.eventId)
+        || left.playerId.localeCompare(right.playerId))
+      .slice(0, ROUNDS_RESULTS_LIMIT),
+    longestLosersRuns,
+  }
+}
+
+function buildLongestLosersRuns(
+  sets: ReturnType<typeof getRoundSets>,
+  entrantsBySet: Map<string, Map<string, UpsetEntrant>>,
+): UpsetsStats['longestLosersRuns'] {
+  type RunState = UpsetsStats['longestLosersRuns'][number] & {
+    currentWins: number
+    currentStartRound: string | null
+  }
+  const runs = new Map<string, RunState>()
+  const losersSets = sets
+    .filter((set) =>
+      isDoubleEliminationBracketType(set.bracket_type)
+      && set.state === COMPLETED_SET_STATE
+      && set.is_dq === 0
+      && set.winner_entrant_id !== null
+      && set.round_text !== null
+      && /\blosers?\b/i.test(set.round_text),
+    )
+    .sort((left, right) => (left.started_at ?? 0) - (right.started_at ?? 0)
+      || (left.completed_at ?? 0) - (right.completed_at ?? 0)
+      || left.id.localeCompare(right.id))
+
+  for (const set of losersSets) {
+    const entrants = [...(entrantsBySet.get(set.id)?.values() ?? [])]
+    if (entrants.length !== 2) continue
+    const winner = entrants.find(({ entrantId }) => entrantId === set.winner_entrant_id)
+    const loser = entrants.find(({ entrantId }) => entrantId !== set.winner_entrant_id)
+    if (!winner || !loser || !set.round_text) continue
+
+    for (const player of loser.players.values()) {
+      const run = runs.get(`${set.event_id}\u0000${player.playerId}`)
+      if (run) {
+        run.currentWins = 0
+        run.currentStartRound = null
+      }
+    }
+
+    for (const player of winner.players.values()) {
+      const key = `${set.event_id}\u0000${player.playerId}`
+      let run = runs.get(key)
+      if (!run) {
+        run = {
+          playerId: player.playerId,
+          gamerTag: player.gamerTag,
+          eventId: set.event_id,
+          tournamentName: set.tournament_name,
+          tournamentSlug: set.tournament_slug,
+          eventName: set.event_name,
+          consecutiveWins: 0,
+          startRound: set.round_text,
+          endRound: set.round_text,
+          currentWins: 0,
+          currentStartRound: null,
+        }
+        runs.set(key, run)
+      }
+      if (run.currentWins === 0) run.currentStartRound = set.round_text
+      run.currentWins += 1
+      if (run.currentWins > run.consecutiveWins) {
+        run.consecutiveWins = run.currentWins
+        run.startRound = run.currentStartRound ?? set.round_text
+        run.endRound = set.round_text
+      }
+    }
+  }
+
+  return [...runs.values()]
+    .sort((left, right) => right.consecutiveWins - left.consecutiveWins
+      || (tournamentEditionNumber(left.tournamentSlug) ?? Number.MAX_SAFE_INTEGER)
+        - (tournamentEditionNumber(right.tournamentSlug) ?? Number.MAX_SAFE_INTEGER)
+      || left.gamerTag.localeCompare(right.gamerTag)
+      || left.tournamentName.localeCompare(right.tournamentName)
+      || left.eventName.localeCompare(right.eventName)
+      || left.eventId.localeCompare(right.eventId)
+      || left.playerId.localeCompare(right.playerId))
+    .slice(0, ROUNDS_RESULTS_LIMIT)
 }
 
 function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsStats {

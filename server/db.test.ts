@@ -65,6 +65,7 @@ test('migrates event schedule and set metadata columns in existing databases', (
     );
     INSERT INTO events (id, tournament_id, name) VALUES ('event-1', 'tournament-1', 'Singles');
     INSERT INTO entrants (id, event_id, placement) VALUES ('entrant-1', 'event-1', 1);
+    INSERT INTO sets (id, event_id, state) VALUES ('set-1', 'event-1', 3);
   `)
   legacyDb.close()
 
@@ -78,6 +79,14 @@ test('migrates event schedule and set metadata columns in existing databases', (
       db.prepare('SELECT start_at, bracket_started FROM events WHERE id = ?').get('event-1'),
       { start_at: null, bracket_started: 1 },
     )
+    assert.deepEqual(
+      db.prepare('SELECT seed FROM entrants WHERE id = ?').get('entrant-1'),
+      { seed: null },
+    )
+    assert.deepEqual(
+      db.prepare('SELECT bracket_type FROM sets WHERE id = ?').get('set-1'),
+      { bracket_type: null },
+    )
     const tables = db.prepare(`
       SELECT name FROM sqlite_master
       WHERE type = 'table' AND name IN ('sets', 'set_entrants', 'games')
@@ -86,13 +95,16 @@ test('migrates event schedule and set metadata columns in existing databases', (
     const setColumns = db.pragma('table_info(sets)') as Array<{ name: string }>
     assert.ok(setColumns.some(({ name }) => name === 'is_dq'))
     assert.ok(setColumns.some(({ name }) => name === 'went_on_stream'))
+    assert.ok(setColumns.some(({ name }) => name === 'bracket_type'))
+    const entrantColumns = db.pragma('table_info(entrants)') as Array<{ name: string }>
+    assert.ok(entrantColumns.some(({ name }) => name === 'seed'))
   } finally {
     db?.close()
     rmSync(directory, { recursive: true, force: true })
   }
 })
 
-test('persists imported stage usage and replaces it when a tournament is re-synced', () => {
+test('persists imported tournament metadata and replaces it when a tournament is re-synced', () => {
   const db = createDatabase(':memory:')
   const makeTournament = (stageId: string, stageName: string) => ({
     tournament: {
@@ -111,6 +123,7 @@ test('persists imported stage usage and replaces it when a tournament is re-sync
         id: 'n-1',
         name: 'Player One',
         placement: 1,
+        seed: 16,
         participants: [{
           id: 'participant-1',
           playerId: 'p-1',
@@ -125,6 +138,7 @@ test('persists imported stage usage and replaces it when a tournament is re-sync
         id: 'set-1',
         state: 3,
         roundText: 'Grand Final',
+        bracketType: 'DOUBLE_ELIMINATION',
         isDq: false,
         winnerEntrantId: 'n-1',
         startedAt: 1_800_000_000,
@@ -142,13 +156,18 @@ test('persists imported stage usage and replaces it when a tournament is re-sync
       db.prepare('SELECT stage_id, stage_name FROM game_stages').get(),
       { stage_id: 'stage-1', stage_name: 'Stage A' },
     )
+    assert.equal(
+      (db.prepare('SELECT seed FROM entrants WHERE id = ?').get('n-1') as { seed: number }).seed,
+      16,
+    )
     assert.deepEqual(
       db.prepare(`
-        SELECT round_text, is_dq, winner_entrant_id, started_at, completed_at, went_on_stream
+        SELECT round_text, bracket_type, is_dq, winner_entrant_id, started_at, completed_at, went_on_stream
         FROM sets
       `).get(),
       {
         round_text: 'Grand Final',
+        bracket_type: 'DOUBLE_ELIMINATION',
         is_dq: 0,
         winner_entrant_id: 'n-1',
         started_at: 1_800_000_000,

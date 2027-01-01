@@ -12,6 +12,7 @@ import { EventLeaderboardPanel } from './features/podiums/EventLeaderboardPanel'
 import { PlayerHistoryPanel } from './features/player-history/PlayerHistoryPanel'
 import { PodiumPanel } from './features/podiums/PodiumPanel'
 import { RoundsPanel } from './features/rounds/RoundsPanel'
+import { UpsetsPanel } from './features/upsets/UpsetsPanel'
 import { StatCard } from './shared/components/StatCard'
 import { currentUtcYear } from './shared/utils/time'
 
@@ -20,7 +21,8 @@ const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 
 function App() {
   const [year, setYear] = useState(String(CURRENT_YEAR))
-  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'stages' | 'participations' | 'rounds'>('dashboard')
+  const [initialYearResolved, setInitialYearResolved] = useState(false)
+  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'stages' | 'participations' | 'rounds' | 'upsets'>('dashboard')
   const [status, setStatus] = useState<ApiStatus | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -52,6 +54,14 @@ function App() {
     void refresh(year)
   }, [year, refresh])
 
+  useEffect(() => {
+    if (!status || initialYearResolved) return
+    setInitialYearResolved(true)
+    if (status.years.includes(CURRENT_YEAR)) return
+    const latestYear = status.years[0]
+    if (latestYear !== undefined) setYear(String(latestYear))
+  }, [initialYearResolved, status])
+
   const availableYears = [...new Set([...DEFAULT_YEARS, ...(status?.years ?? [])])]
     .sort((left, right) => right - left)
 
@@ -78,7 +88,10 @@ function App() {
           <select
             id="year-select"
             value={year}
-            onChange={(event) => setYear(event.target.value)}
+            onChange={(event) => {
+              setInitialYearResolved(true)
+              setYear(event.target.value)
+            }}
             disabled={archiveBusy}
           >
             {availableYears.map((availableYear) => (
@@ -146,6 +159,14 @@ function App() {
         >
           Rounds
         </button>
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'upsets' ? 'page' : undefined}
+          onClick={() => setActivePage('upsets')}
+        >
+          Upsets
+        </button>
       </nav>
 
       {activePage === 'dashboard' ? (
@@ -168,6 +189,8 @@ function App() {
         <StageUsagePanel loading={loading} stats={stats} />
       ) : activePage === 'rounds' ? (
         <RoundsPanel loading={loading} stats={stats} />
+      ) : activePage === 'upsets' ? (
+        <UpsetsPanel loading={loading} stats={stats} />
       ) : (
         <PlayerHistoryPanel loading={loading} stats={stats} />
       )}
