@@ -112,55 +112,6 @@ export function UpsetsPanel({
         )}
       </section>
 
-      <section className="panel">
-        <PanelHeading
-          title="Longest losers-bracket runs"
-          detail="Top 10 consecutive completed set wins in the Losers bracket"
-        />
-        {loading ? <EmptyState>Loading losers-bracket runs…</EmptyState> : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>Player</th>
-                  <th>Tournament</th>
-                  <th>Event</th>
-                  <th>Consecutive wins</th>
-                  <th>Rounds</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(upsets?.longestLosersRuns ?? []).map((run, index) => (
-                  <tr key={`${run.playerId}-${run.eventId}`}>
-                    <td>{index + 1}</td>
-                    <td className="upsets-player">{run.gamerTag}</td>
-                    <td>
-                      <a
-                        href={`https://start.gg/tournament/${run.tournamentSlug}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {run.tournamentName}
-                      </a>
-                    </td>
-                    <td>{run.eventName}</td>
-                    <td>{run.consecutiveWins}</td>
-                    <td>
-                      {run.startRound === run.endRound
-                        ? run.startRound
-                        : `${run.startRound}–${run.endRound}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!upsets?.longestLosersRuns.length && (
-              <EmptyState>No completed double-elimination Losers-bracket wins for this year.</EmptyState>
-            )}
-          </div>
-        )}
-      </section>
     </div>
   )
 }
