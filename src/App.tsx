@@ -11,6 +11,7 @@ import { StageUsagePanel } from './features/character-usage/StageUsagePanel'
 import { EventLeaderboardPanel } from './features/podiums/EventLeaderboardPanel'
 import { PlayerHistoryPanel } from './features/player-history/PlayerHistoryPanel'
 import { PodiumPanel } from './features/podiums/PodiumPanel'
+import { RoundsPanel } from './features/rounds/RoundsPanel'
 import { StatCard } from './shared/components/StatCard'
 import { currentUtcYear } from './shared/utils/time'
 
@@ -19,7 +20,7 @@ const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 
 function App() {
   const [year, setYear] = useState(String(CURRENT_YEAR))
-  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'stages' | 'participations'>('dashboard')
+  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'stages' | 'participations' | 'rounds'>('dashboard')
   const [status, setStatus] = useState<ApiStatus | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -137,6 +138,14 @@ function App() {
         >
           Participations
         </button>
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'rounds' ? 'page' : undefined}
+          onClick={() => setActivePage('rounds')}
+        >
+          Rounds
+        </button>
       </nav>
 
       {activePage === 'dashboard' ? (
@@ -157,6 +166,8 @@ function App() {
         <CharacterUsagePanel loading={loading} stats={stats} />
       ) : activePage === 'stages' ? (
         <StageUsagePanel loading={loading} stats={stats} />
+      ) : activePage === 'rounds' ? (
+        <RoundsPanel loading={loading} stats={stats} />
       ) : (
         <PlayerHistoryPanel loading={loading} stats={stats} />
       )}

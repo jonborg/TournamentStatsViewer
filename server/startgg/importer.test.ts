@@ -97,8 +97,12 @@ test('imports tournament entrants and recorded game character selections', async
         },
       })
     }
-    if (request.query.includes('EventSelectionsForStats')) {
+    if (request.query.includes('EventSetsForStats')) {
       assert.match(request.query, /state/)
+      assert.match(request.query, /fullRoundText/)
+      assert.match(request.query, /displayScore/)
+      assert.match(request.query, /winnerId/)
+      assert.match(request.query, /stream\s*\{\s*id\s*\}/)
       assert.match(request.query, /stage\s*\{\s*id\s+name\s*\}/)
       return Response.json({
         data: {
@@ -107,8 +111,18 @@ test('imports tournament entrants and recorded game character selections', async
               nodes: [{
                 id: 'set-1',
                 state: 3,
+                fullRoundText: 'Grand Final',
+                displayScore: 'DQ',
+                winnerId: 'n26',
+                startedAt: 1_767_264_000,
+                completedAt: 1_767_264_300,
+                vodUrl: null,
+                stream: { id: 'stream-1' },
+                slots: [{ entrant: { id: 'n26' } }],
                 games: [{
                   id: 'game-1',
+                  orderNum: 1,
+                  winnerId: 'n26',
                   stage: { id: 'stage-1', name: 'Stage A' },
                   selections: [{
                     id: 'selection-1',
@@ -132,6 +146,18 @@ test('imports tournament entrants and recorded game character selections', async
   assert.equal(imported.events[0].entrants[0].placement, 1)
   assert.equal(imported.events[0].entrants[0].participants[0].playerId, 'player-1')
   assert.equal(imported.events[0].selections[0].characterName, 'Character A')
+  assert.deepEqual(imported.events[0].sets, [{
+    id: 'set-1',
+    state: 3,
+    roundText: 'Grand Final',
+    isDq: true,
+    winnerEntrantId: 'n26',
+    startedAt: 1_767_264_000,
+    completedAt: 1_767_264_300,
+    wentOnStream: true,
+    entrantIds: ['n26'],
+    games: [{ id: 'game-1', orderNum: 1, winnerEntrantId: 'n26' }],
+  }])
   assert.deepEqual(imported.events[0].stageUsage, [{
     gameId: 'game-1',
     stageId: 'stage-1',

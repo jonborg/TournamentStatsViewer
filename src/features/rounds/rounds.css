@@ -1,0 +1,14 @@
+.rounds-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.rounds-player { color: #fff; font-weight: 600; }
+.rounds-grand-finals { grid-column: 1 / -1; }
+.rounds-longest { grid-column: 1 / -1; }
+.grand-finals-table { width: 100%; min-width: 100%; table-layout: fixed; }
+.grand-finals-table th, .grand-finals-table td { white-space: normal; }
+.rounds-longest table { min-width: 740px; }
+
+@media (max-width: 760px) {
+  .rounds-grid { grid-template-columns: minmax(0, 1fr); }
+  .rounds-grand-finals { grid-column: auto; }
+  .rounds-longest { grid-column: auto; }
+  .grand-finals-table { min-width: 740px; }
+}

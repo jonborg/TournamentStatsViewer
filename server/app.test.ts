@@ -28,6 +28,25 @@ test('starts a persisted discovery job and exposes its completion status', async
   }
 
   try {
+    const statsResponse = await nativeFetch(`${baseUrl}/api/stats?year=all`)
+    assert.equal(statsResponse.status, 200)
+    const statsPayload = await statsResponse.json() as {
+      rounds: {
+        grandFinals: unknown[]
+        gameFourWins: unknown[]
+        gameFiveWins: unknown[]
+        headToHeads: unknown[]
+        longestSets: unknown[]
+      }
+    }
+    assert.deepEqual(statsPayload.rounds, {
+      grandFinals: [],
+      gameFourWins: [],
+      gameFiveWins: [],
+      headToHeads: [],
+      longestSets: [],
+    })
+
     const year = new Date().getUTCFullYear() + 1
     const startResponse = await nativeFetch(`${baseUrl}/api/tournaments/discover`, {
       method: 'POST',

@@ -3,6 +3,9 @@ import {
   getCharacterSelections,
   getEntries,
   getEvents,
+  getRoundGames,
+  getRoundSetEntrants,
+  getRoundSets,
   getStageSelections,
   listYears,
 } from './db.js'
@@ -13,11 +16,15 @@ import type {
   EventStats,
   PlayerStats,
   PodiumEntry,
+  RoundsStats,
   StageUsage,
   TournamentStats,
 } from './types.js'
 import { isMainEvent } from '../src/eventClassification.js'
 import { utcYearFromUnixSeconds } from '../src/shared/utils/time.js'
+
+const COMPLETED_SET_STATE = 3
+const ROUNDS_RESULTS_LIMIT = 10
 
 export function parseYearFilter(value: unknown): number | 'all' {
   if (value === 'all' || value === undefined) return 'all'
@@ -91,6 +98,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   const startedEvents = eventStats.filter((event) => event.bracketStarted)
   const characterUsage = buildCharacterUsage(db, year)
   const stageUsage = buildStageUsage(db, year)
+  const rounds = buildRoundsStats(db, year)
   const tournaments = [...tournamentMap.values()]
     .sort((left, right) => (right.startAt ?? 0) - (left.startAt ?? 0))
 
@@ -103,7 +111,276 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
     players,
     characterUsage,
     stageUsage,
+    rounds,
   }
+}
+
+function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsStats {
+  const sets = getRoundSets(db).filter((set) => matchesYear(set.tournament_start_at, year))
+  const setsById = new Map(sets.map((set) => [set.id, set]))
+  const entrantsBySet = new Map<string, Map<string, Map<string, {
+    playerId: string
+    gamerTag: string
+  }>>>()
+  for (const entrant of getRoundSetEntrants(db)) {
+    if (!setsById.has(entrant.set_id)) continue
+    let entrants = entrantsBySet.get(entrant.set_id)
+    if (!entrants) {
+      entrants = new Map()
+      entrantsBySet.set(entrant.set_id, entrants)
+    }
+    let players = entrants.get(entrant.entrant_id)
+    if (!players) {
+      players = new Map()
+      entrants.set(entrant.entrant_id, players)
+    }
+    players.set(entrant.player_id, {
+      playerId: entrant.player_id,
+      gamerTag: entrant.gamer_tag,
+    })
+  }
+
+  const grandFinalCounts = new Map<string, RoundsStats['grandFinals'][number]>()
+  const gameFourCounts = new Map<string, { playerId: string; gamerTag: string; count: number }>()
+  const gameFiveCounts = new Map<string, { playerId: string; gamerTag: string; count: number }>()
+  const headToHeadCounts = new Map<string, {
+    playerOne: string
+    playerTwo: string
+    playerOneWins: number
+    playerTwoWins: number
+  }>()
+  const longestSets: RoundsStats['longestSets'] = []
+
+  const completedSets = sets.filter((set) =>
+    set.state === COMPLETED_SET_STATE && set.is_dq === 0,
+  )
+  const grandFinalSets = completedSets.filter((set) =>
+    set.round_text !== null
+    && /grand\s*final/i.test(set.round_text)
+    && isMainEvent({ name: set.event_name, startAt: set.event_start_at }),
+  )
+  const normalGrandFinalSets = grandFinalSets.filter((set) =>
+    !/reset/i.test(set.round_text ?? ''),
+  )
+  const resetSets = grandFinalSets.filter((set) => /reset/i.test(set.round_text ?? ''))
+
+  for (const set of completedSets) {
+    const entrants = entrantsBySet.get(set.id)
+    const participants = [...(entrants?.values() ?? [])].flatMap((players) => [...players.values()])
+    const uniqueParticipants = new Map(participants.map((player) => [player.playerId, player]))
+
+    const setEntrants = [...(entrants?.entries() ?? [])]
+    if (set.winner_entrant_id !== null && setEntrants.length === 2) {
+      const [leftEntrant, rightEntrant] = setEntrants
+      if (
+        leftEntrant
+        && rightEntrant
+        && (set.winner_entrant_id === leftEntrant[0]
+          || set.winner_entrant_id === rightEntrant[0])
+      ) {
+        const leftWon = set.winner_entrant_id === leftEntrant[0]
+        for (const leftPlayer of leftEntrant[1].values()) {
+          for (const rightPlayer of rightEntrant[1].values()) {
+            if (leftPlayer.playerId === rightPlayer.playerId) continue
+            const [first, second] = [leftPlayer, rightPlayer]
+              .sort((left, right) => left.gamerTag.localeCompare(right.gamerTag)
+                || left.playerId.localeCompare(right.playerId))
+            const key = `${first.playerId}\u0000${second.playerId}`
+            const matchup = headToHeadCounts.get(key)
+            const firstPlayerWon = leftWon
+              ? leftPlayer.playerId === first.playerId
+              : rightPlayer.playerId === first.playerId
+            if (matchup) {
+              if (firstPlayerWon) matchup.playerOneWins += 1
+              else matchup.playerTwoWins += 1
+            } else {
+              headToHeadCounts.set(key, {
+                playerOne: first.gamerTag,
+                playerTwo: second.gamerTag,
+                playerOneWins: firstPlayerWon ? 1 : 0,
+                playerTwoWins: firstPlayerWon ? 0 : 1,
+              })
+            }
+          }
+        }
+      }
+    }
+
+    if (
+      set.completed_at !== null
+      && set.started_at !== null
+      && set.completed_at > set.started_at
+      && uniqueParticipants.size > 0
+    ) {
+      longestSets.push({
+        setId: set.id,
+        tournamentName: set.tournament_name,
+        tournamentSlug: set.tournament_slug,
+        eventName: set.event_name,
+        players: [...uniqueParticipants.values()]
+          .map(({ gamerTag }) => gamerTag)
+          .sort((left, right) => left.localeCompare(right)),
+        durationSeconds: set.completed_at - set.started_at,
+        startedAt: set.started_at,
+        completedAt: set.completed_at,
+        timingSource: 'set-start',
+        wentOnStream: set.went_on_stream === 1,
+      })
+    }
+  }
+
+  for (const set of normalGrandFinalSets) {
+    const entrants = entrantsBySet.get(set.id)
+    if (!entrants) continue
+    for (const player of [...entrants.values()].flatMap((players) => [...players.values()])) {
+      getGrandFinalPlayer(grandFinalCounts, player.playerId, player.gamerTag).participations += 1
+    }
+    if (set.winner_entrant_id !== null) {
+      for (const player of entrants.get(set.winner_entrant_id)?.values() ?? []) {
+        getGrandFinalPlayer(grandFinalCounts, player.playerId, player.gamerTag).grandFinalsWon += 1
+      }
+    }
+  }
+
+  const normalGrandFinalsByMatch = new Map<string, typeof normalGrandFinalSets>()
+  for (const set of normalGrandFinalSets) {
+    const entrantKey = setEntrantKey(entrantsBySet.get(set.id))
+    if (entrantKey === null) continue
+    const key = `${set.event_id}\u0000${entrantKey}`
+    const matches = normalGrandFinalsByMatch.get(key) ?? []
+    matches.push(set)
+    normalGrandFinalsByMatch.set(key, matches)
+  }
+  for (const matches of normalGrandFinalsByMatch.values()) {
+    matches.sort((left, right) => (left.started_at ?? 0) - (right.started_at ?? 0)
+      || left.id.localeCompare(right.id))
+  }
+
+  for (const set of resetSets) {
+    const entrants = entrantsBySet.get(set.id)
+    if (!entrants) continue
+    const entrantKey = setEntrantKey(entrants)
+    if (entrantKey === null) continue
+    const key = `${set.event_id}\u0000${entrantKey}`
+    const matchingFinals = normalGrandFinalsByMatch.get(key) ?? []
+    const priorFinal = matchingFinals
+      .filter((finalSet) => set.started_at === null
+        || finalSet.started_at === null
+        || finalSet.started_at <= set.started_at)
+      .at(-1)
+    if (priorFinal?.winner_entrant_id !== null && priorFinal?.winner_entrant_id !== undefined) {
+      const resetCauserPlayers = entrantsBySet.get(priorFinal.id)?.get(priorFinal.winner_entrant_id)
+      for (const player of resetCauserPlayers?.values() ?? []) {
+        getGrandFinalPlayer(grandFinalCounts, player.playerId, player.gamerTag)
+          .grandFinalsWonCausingReset += 1
+      }
+    }
+    if (set.winner_entrant_id !== null) {
+      for (const player of entrants.get(set.winner_entrant_id)?.values() ?? []) {
+        const stats = getGrandFinalPlayer(grandFinalCounts, player.playerId, player.gamerTag)
+        stats.grandFinalResetsWon += 1
+        if (priorFinal?.winner_entrant_id === set.winner_entrant_id) {
+          stats.grandFinalResetsWonCausedByPlayer += 1
+        }
+      }
+    }
+  }
+
+  for (const game of getRoundGames(db)) {
+    const set = setsById.get(game.set_id)
+    if (
+      !set
+      || set.state !== COMPLETED_SET_STATE
+      || set.is_dq !== 0
+      || game.winner_entrant_id === null
+      || (game.order_num !== 4 && game.order_num !== 5)
+    ) continue
+    const winners = entrantsBySet.get(game.set_id)?.get(game.winner_entrant_id)
+    if (!winners) continue
+    const counts = game.order_num === 4 ? gameFourCounts : gameFiveCounts
+    for (const player of winners.values()) {
+      incrementPlayerCount(counts, player.playerId, player.gamerTag)
+    }
+  }
+
+  return {
+    grandFinals: [...grandFinalCounts.values()]
+      .sort((left, right) => right.participations - left.participations
+        || left.gamerTag.localeCompare(right.gamerTag)
+        || left.playerId.localeCompare(right.playerId))
+      .slice(0, ROUNDS_RESULTS_LIMIT),
+    gameFiveWins: topPlayerCounts(gameFiveCounts).map(({ playerId, gamerTag, count }) => ({
+      playerId,
+      gamerTag,
+      wins: count,
+    })),
+    gameFourWins: topPlayerCounts(gameFourCounts).map(({ playerId, gamerTag, count }) => ({
+      playerId,
+      gamerTag,
+      wins: count,
+    })),
+    headToHeads: [...headToHeadCounts.values()]
+      .sort((left, right) => (right.playerOneWins + right.playerTwoWins)
+        - (left.playerOneWins + left.playerTwoWins)
+        || left.playerOne.localeCompare(right.playerOne)
+        || left.playerTwo.localeCompare(right.playerTwo))
+      .slice(0, ROUNDS_RESULTS_LIMIT),
+    longestSets: longestSets
+      .sort((left, right) => right.durationSeconds - left.durationSeconds
+        || left.tournamentName.localeCompare(right.tournamentName)
+        || left.eventName.localeCompare(right.eventName)
+        || left.setId.localeCompare(right.setId))
+      .slice(0, ROUNDS_RESULTS_LIMIT),
+  }
+}
+
+function setEntrantKey<T>(entrants: Map<string, T> | undefined): string | null {
+  if (!entrants || entrants.size !== 2) return null
+  return [...entrants.keys()].sort().join('\u0000')
+}
+
+function getGrandFinalPlayer(
+  counts: Map<string, RoundsStats['grandFinals'][number]>,
+  playerId: string,
+  gamerTag: string,
+): RoundsStats['grandFinals'][number] {
+  let stats = counts.get(playerId)
+  if (!stats) {
+    stats = {
+      playerId,
+      gamerTag,
+      participations: 0,
+      grandFinalsWon: 0,
+      grandFinalsWonCausingReset: 0,
+      grandFinalResetsWon: 0,
+      grandFinalResetsWonCausedByPlayer: 0,
+    }
+    counts.set(playerId, stats)
+  }
+  return stats
+}
+
+function incrementPlayerCount(
+  counts: Map<string, { playerId: string; gamerTag: string; count: number }>,
+  playerId: string,
+  gamerTag: string,
+): void {
+  const player = counts.get(playerId)
+  if (player) {
+    player.count += 1
+  } else {
+    counts.set(playerId, { playerId, gamerTag, count: 1 })
+  }
+}
+
+function topPlayerCounts(
+  counts: Map<string, { playerId: string; gamerTag: string; count: number }>,
+): Array<{ playerId: string; gamerTag: string; count: number }> {
+  return [...counts.values()]
+    .sort((left, right) => right.count - left.count
+      || left.gamerTag.localeCompare(right.gamerTag)
+      || left.playerId.localeCompare(right.playerId))
+    .slice(0, ROUNDS_RESULTS_LIMIT)
 }
 
 function buildPlayerStats(entries: EntryRow[]): PlayerStats[] {

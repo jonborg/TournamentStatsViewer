@@ -44,6 +44,38 @@ export interface PlayerStats {
   }>
 }
 
+export interface RoundsStats {
+  grandFinals: Array<{
+    playerId: string
+    gamerTag: string
+    participations: number
+    grandFinalsWon: number
+    grandFinalsWonCausingReset: number
+    grandFinalResetsWon: number
+    grandFinalResetsWonCausedByPlayer: number
+  }>
+  gameFiveWins: Array<{ playerId: string; gamerTag: string; wins: number }>
+  gameFourWins: Array<{ playerId: string; gamerTag: string; wins: number }>
+  headToHeads: Array<{
+    playerOne: string
+    playerTwo: string
+    playerOneWins: number
+    playerTwoWins: number
+  }>
+  longestSets: Array<{
+    setId: string
+    tournamentName: string
+    tournamentSlug: string
+    eventName: string
+    players: string[]
+    durationSeconds: number
+    startedAt: number
+    completedAt: number
+    timingSource: 'set-start'
+    wentOnStream: boolean
+  }>
+}
+
 export interface DashboardStats {
   year: number | 'all'
   tournamentCount: number
@@ -79,6 +111,7 @@ export interface DashboardStats {
     extraGames: number
     games: number
   }>
+  rounds: RoundsStats
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
