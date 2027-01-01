@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { createDatabase } from './db.js'
-import { getDashboardStats, parseYearFilter } from './stats.js'
-import { tournamentEditionLabel } from '../src/shared/utils/tournamentEdition.js'
+import { getDashboardStats, parseYearFilter, seedTier } from './stats.js'
+import {
+  tournamentEditionLabel,
+  tournamentEditionNumber,
+} from '../src/shared/utils/tournamentEdition.js'
 
 const db = createDatabase(':memory:')
 
@@ -27,12 +30,258 @@ test('parses supported year filters and rejects malformed values', () => {
   assert.throws(() => parseYearFilter('26'), /four-digit/)
 })
 
+test('maps seeds to the specified double-elimination tiers and validates input', () => {
+  const expectedRanges: Array<[number, number, number]> = [
+    [1, 1, 0],
+    [2, 2, 1],
+    [3, 3, 2],
+    [4, 4, 3],
+    [5, 6, 4],
+    [7, 8, 5],
+    [9, 12, 6],
+    [13, 16, 7],
+    [17, 24, 8],
+    [25, 32, 9],
+    [33, 48, 10],
+    [49, 64, 11],
+  ]
+  for (const [firstSeed, lastSeed, tier] of expectedRanges) {
+    for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
+      assert.equal(seedTier(seed), tier, `seed ${seed}`)
+    }
+  }
+  for (const invalidSeed of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => seedTier(invalidSeed), /integer greater than or equal to 1/)
+  }
+})
+
 test('formats tournament edition links and falls back when a slug has no edition', () => {
   assert.equal(
     tournamentEditionLabel('Por Água Abaixo #22 - Gala', 'tournament/por-gua-abaixo-22-gala'),
     '#22',
   )
   assert.equal(tournamentEditionLabel('Other tournament', 'other-event'), 'Other tournament')
+  assert.equal(tournamentEditionNumber('tournament/por-gua-abaixo-22-gala'), 22)
+  assert.equal(tournamentEditionNumber('other-event'), null)
+})
+
+test('ranks seeded double-elimination upsets and cumulative player/event runs', () => {
+  const start2026 = Math.floor(Date.UTC(2026, 0, 1) / 1000)
+  const start2027 = Math.floor(Date.UTC(2027, 0, 1) / 1000)
+  db.prepare(`
+    INSERT INTO tournaments (id, name, slug, start_at, synced_at)
+    VALUES ('upset-26', 'PAA Upsets 2026', 'paa-upsets-2026', ?, 1),
+      ('upset-27', 'PAA Upsets 2027', 'paa-upsets-2027', ?, 1)
+  `).run(start2026, start2027)
+  db.prepare(`
+    INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+    VALUES ('upset-event', 'upset-26', 'Singles', ?, 1, 'Example Game'),
+      ('upset-event-27', 'upset-27', 'Singles', ?, 1, 'Example Game')
+  `).run(start2026, start2027)
+
+  const insertPlayer = db.prepare('INSERT INTO players (id, gamer_tag) VALUES (?, ?)')
+  const insertEntrant = db.prepare(`
+    INSERT INTO entrants (id, event_id, name, placement, seed) VALUES (?, ?, ?, NULL, ?)
+  `)
+  const linkPlayer = db.prepare(`
+    INSERT INTO entrant_players (entrant_id, player_id) VALUES (?, ?)
+  `)
+  for (const [entrantId, playerId, gamerTag, seed] of [
+    ['seed-16', 'player-16', 'Seed Sixteen', 16],
+    ['seed-1', 'player-1', 'Seed One', 1],
+    ['seed-8', 'player-8', 'Seed Eight', 8],
+    ['seed-2', 'player-2', 'Seed Two', 2],
+    ['seed-4', 'player-4', 'Seed Four', 4],
+    ['no-seed', 'no-seed-player', 'No Seed', null],
+    ['next-year-seed', 'next-year-player', 'Next Year', 16],
+    ['next-year-fav', 'next-year-fav-player', 'Next Year Favorite', 1],
+  ] as Array<[string, string, string, number | null]>) {
+    insertPlayer.run(playerId, gamerTag)
+    insertEntrant.run(
+      entrantId,
+      entrantId.startsWith('next-year') ? 'upset-event-27' : 'upset-event',
+      gamerTag,
+      seed,
+    )
+    linkPlayer.run(entrantId, playerId)
+  }
+  insertPlayer.run('player-16-alt', 'Seed Sixteen Alt')
+  linkPlayer.run('seed-16', 'player-16-alt')
+
+  const insertSet = db.prepare(`
+    INSERT INTO sets
+      (id, event_id, state, round_text, bracket_type, is_dq, winner_entrant_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `)
+  const insertSetEntrant = db.prepare('INSERT INTO set_entrants (set_id, entrant_id) VALUES (?, ?)')
+  const makeSet = (
+    setId: string,
+    winnerId: string,
+    loserId: string,
+    bracketType: number | string | null = 'DOUBLE_ELIMINATION',
+    state = 3,
+    isDq = false,
+    eventId = 'upset-event',
+  ) => {
+    insertSet.run(setId, eventId, state, 'Round 1', bracketType, Number(isDq), winnerId)
+    insertSetEntrant.run(setId, winnerId)
+    insertSetEntrant.run(setId, loserId)
+  }
+  makeSet('upset-strong', 'seed-16', 'seed-1')
+  makeSet('upset-second', 'seed-16', 'seed-8')
+  makeSet('upset-third', 'seed-8', 'seed-2')
+  makeSet('missing-seed', 'no-seed', 'seed-1')
+  makeSet('single-elimination', 'seed-16', 'seed-1', 'SINGLE_ELIMINATION')
+  makeSet('unknown-format', 'seed-16', 'seed-1', null)
+  makeSet('disqualified', 'seed-16', 'seed-1', 2, 3, true)
+  makeSet('incomplete', 'seed-16', 'seed-1', 2, 2)
+  makeSet(
+    'next-year-upset',
+    'next-year-seed',
+    'next-year-fav',
+    'DOUBLE_ELIMINATION',
+    3,
+    false,
+    'upset-event-27',
+  )
+
+  const upsets = getDashboardStats(db, 2026).upsets
+  assert.deepEqual(upsets.topUpsets.map(({ setId, upsetFactor }) => ({ setId, upsetFactor })), [
+    { setId: 'upset-strong', upsetFactor: 7 },
+    { setId: 'upset-third', upsetFactor: 4 },
+    { setId: 'upset-second', upsetFactor: 2 },
+  ])
+  assert.deepEqual(upsets.topRuns.map(({ gamerTag, upsetFactor, upsetWins }) => ({
+    gamerTag,
+    upsetFactor,
+    upsetWins,
+  })), [
+    { gamerTag: 'Seed Sixteen', upsetFactor: 9, upsetWins: 2 },
+    { gamerTag: 'Seed Sixteen Alt', upsetFactor: 9, upsetWins: 2 },
+    { gamerTag: 'Seed Eight', upsetFactor: 4, upsetWins: 1 },
+  ])
+  assert.ok(getDashboardStats(db, 'all').upsets.topUpsets.some(({ setId }) =>
+    setId === 'next-year-upset',
+  ))
+})
+
+test('ranks longest consecutive Losers-bracket wins per player and event', () => {
+  const start2026 = Math.floor(Date.UTC(2026, 0, 1) / 1000)
+  db.prepare(`
+    INSERT INTO tournaments (id, name, slug, start_at, synced_at)
+    VALUES ('losers-run-tournament', 'PAA Losers Run 3', 'tournament/por-gua-abaixo-3-losers-run', ?, 1),
+      ('losers-run-later-tournament', 'PAA Losers Run 8', 'tournament/por-gua-abaixo-8-losers-run', ?, 1)
+  `).run(start2026, start2026 + 1)
+  db.prepare(`
+    INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+    VALUES ('losers-run-event', 'losers-run-tournament', 'Singles', ?, 1, 'Example Game'),
+      ('losers-run-later-event', 'losers-run-later-tournament', 'Singles', ?, 1, 'Example Game')
+  `).run(start2026, start2026 + 1)
+
+  const players = [
+    ['losers-run-player', 'Long Run'],
+    ['losers-run-opponent-1', 'Opponent One'],
+    ['losers-run-opponent-2', 'Opponent Two'],
+    ['losers-run-finalist', 'Losers Finalist'],
+    ['losers-run-opponent-3', 'Opponent Three'],
+  ] as const
+  const insertPlayer = db.prepare('INSERT INTO players (id, gamer_tag) VALUES (?, ?)')
+  const insertEntrant = db.prepare(`
+    INSERT INTO entrants (id, event_id, name, placement, seed) VALUES (?, ?, ?, NULL, NULL)
+  `)
+  const linkPlayer = db.prepare(`
+    INSERT INTO entrant_players (entrant_id, player_id) VALUES (?, ?)
+  `)
+  for (const [playerId, gamerTag] of players) {
+    const entrantId = `entrant-${playerId}`
+    insertPlayer.run(playerId, gamerTag)
+    insertEntrant.run(entrantId, 'losers-run-event', gamerTag)
+    linkPlayer.run(entrantId, playerId)
+  }
+  const laterPlayers = [
+    ['later-run-player', 'Earlier Tag'],
+    ['later-run-opponent-1', 'Later Opponent One'],
+    ['later-run-opponent-2', 'Later Opponent Two'],
+  ] as const
+  for (const [playerId, gamerTag] of laterPlayers) {
+    const entrantId = `entrant-${playerId}`
+    insertPlayer.run(playerId, gamerTag)
+    insertEntrant.run(entrantId, 'losers-run-later-event', gamerTag)
+    linkPlayer.run(entrantId, playerId)
+  }
+
+  const insertSet = db.prepare(`
+    INSERT INTO sets
+      (id, event_id, state, round_text, bracket_type, is_dq, winner_entrant_id, started_at, completed_at)
+    VALUES (?, ?, 3, ?, 'DOUBLE_ELIMINATION', ?, ?, ?, ?)
+  `)
+  const insertSetEntrant = db.prepare('INSERT INTO set_entrants (set_id, entrant_id) VALUES (?, ?)')
+  const makeSet = (
+    setId: string,
+    roundText: string,
+    winnerId: string,
+    loserId: string,
+    startedAt: number,
+    isDq = false,
+    eventId = 'losers-run-event',
+  ) => {
+    insertSet.run(setId, eventId, roundText, Number(isDq), winnerId, startedAt, startedAt + 30)
+    insertSetEntrant.run(setId, winnerId)
+    insertSetEntrant.run(setId, loserId)
+  }
+  const longRun = 'entrant-losers-run-player'
+  const opponents = players.slice(1).map(([playerId]) => `entrant-${playerId}`)
+  makeSet('losers-winners-round', 'Winners Round 1', longRun, opponents[0]!, start2026 + 50)
+  makeSet('losers-round-1', 'Losers Round 1', longRun, opponents[0]!, start2026 + 100)
+  makeSet('losers-interleaved-winners', 'Winners Semi-Final', longRun, opponents[1]!, start2026 + 150)
+  makeSet('losers-round-2', 'Losers Round 2', longRun, opponents[1]!, start2026 + 200)
+  makeSet('losers-final', 'Losers Semi-Final', opponents[2]!, longRun, start2026 + 300)
+  makeSet('losers-dq', 'Losers Final', opponents[2]!, opponents[3]!, start2026 + 400, true)
+  makeSet(
+    'later-losers-round-1',
+    'Losers Round 1',
+    'entrant-later-run-player',
+    'entrant-later-run-opponent-1',
+    start2026 + 500,
+    false,
+    'losers-run-later-event',
+  )
+  makeSet(
+    'later-losers-round-2',
+    'Losers Round 2',
+    'entrant-later-run-player',
+    'entrant-later-run-opponent-2',
+    start2026 + 600,
+    false,
+    'losers-run-later-event',
+  )
+
+  const runs = getDashboardStats(db, 2026).upsets.longestLosersRuns
+  assert.deepEqual(runs.map(({ gamerTag, consecutiveWins, startRound, endRound }) => ({
+    gamerTag,
+    consecutiveWins,
+    startRound,
+    endRound,
+  })), [
+    {
+      gamerTag: 'Long Run',
+      consecutiveWins: 2,
+      startRound: 'Losers Round 1',
+      endRound: 'Losers Round 2',
+    },
+    {
+      gamerTag: 'Earlier Tag',
+      consecutiveWins: 2,
+      startRound: 'Losers Round 1',
+      endRound: 'Losers Round 2',
+    },
+    {
+      gamerTag: 'Losers Finalist',
+      consecutiveWins: 1,
+      startRound: 'Losers Semi-Final',
+      endRound: 'Losers Semi-Final',
+    },
+  ])
 })
 
 test('builds year-specific podium, character and player tournament statistics', () => {

@@ -76,6 +76,7 @@ test('imports tournament entrants and recorded game character selections', async
       })
     }
     if (request.query.includes('EventEntrantsForStats')) {
+      assert.match(request.query, /initialSeedNum/)
       return Response.json({
         data: {
           event: {
@@ -83,6 +84,7 @@ test('imports tournament entrants and recorded game character selections', async
               nodes: [{
                 id: 'n26',
                 name: 'Player One',
+                initialSeedNum: 12,
                 standing: { placement: 1 },
                 participants: [{
                   id: 'participant-1',
@@ -103,6 +105,7 @@ test('imports tournament entrants and recorded game character selections', async
       assert.match(request.query, /displayScore/)
       assert.match(request.query, /winnerId/)
       assert.match(request.query, /stream\s*\{\s*id\s*\}/)
+      assert.match(request.query, /phaseGroup\s*\{\s*phase\s*\{\s*bracketType\s*\}\s*\}/)
       assert.match(request.query, /stage\s*\{\s*id\s+name\s*\}/)
       return Response.json({
         data: {
@@ -118,6 +121,7 @@ test('imports tournament entrants and recorded game character selections', async
                 completedAt: 1_767_264_300,
                 vodUrl: null,
                 stream: { id: 'stream-1' },
+                phaseGroup: { phase: { bracketType: 'DOUBLE_ELIMINATION' } },
                 slots: [{ entrant: { id: 'n26' } }],
                 games: [{
                   id: 'game-1',
@@ -144,12 +148,14 @@ test('imports tournament entrants and recorded game character selections', async
   assert.equal(imported.events[0].startAt, Math.floor(Date.UTC(2026, 0, 1, 15) / 1000))
   assert.equal(imported.events[0].bracketStarted, true)
   assert.equal(imported.events[0].entrants[0].placement, 1)
+  assert.equal(imported.events[0].entrants[0].seed, 12)
   assert.equal(imported.events[0].entrants[0].participants[0].playerId, 'player-1')
   assert.equal(imported.events[0].selections[0].characterName, 'Character A')
   assert.deepEqual(imported.events[0].sets, [{
     id: 'set-1',
     state: 3,
     roundText: 'Grand Final',
+    bracketType: 'DOUBLE_ELIMINATION',
     isDq: true,
     winnerEntrantId: 'n26',
     startedAt: 1_767_264_000,
@@ -163,4 +169,89 @@ test('imports tournament entrants and recorded game character selections', async
     stageId: 'stage-1',
     stageName: 'Stage A',
   }])
+})
+
+test('paginates nested set results in complexity-safe batches', async (context) => {
+  const originalFetch = globalThis.fetch
+  const originalToken = process.env.STARTGG_API_TOKEN
+  context.after(() => {
+    globalThis.fetch = originalFetch
+    if (originalToken === undefined) {
+      delete process.env.STARTGG_API_TOKEN
+    } else {
+      process.env.STARTGG_API_TOKEN = originalToken
+    }
+  })
+  process.env.STARTGG_API_TOKEN = 'test-token'
+  const requestedPages: number[] = []
+  globalThis.fetch = async (_input, init) => {
+    const request = JSON.parse(String(init?.body)) as {
+      query: string
+      variables: { page?: number; perPage?: number }
+    }
+    if (request.query.includes('TournamentForStats')) {
+      return Response.json({
+        data: {
+          tournament: {
+            id: 't-pagination',
+            name: 'PAA pagination',
+            slug: 'paa-pagination',
+            startAt: null,
+            events: [{
+              id: 'e-pagination',
+              name: 'Singles',
+              startAt: null,
+              phaseGroups: [],
+              videogame: null,
+            }],
+          },
+        },
+      })
+    }
+    if (request.query.includes('EventEntrantsForStats')) {
+      return Response.json({ data: { event: { entrants: { nodes: [] } } } })
+    }
+    if (request.query.includes('EventSetsForStats')) {
+      requestedPages.push(request.variables.page ?? 0)
+      assert.equal(request.variables.perPage, 20)
+      const page = request.variables.page
+      const sets = page === 1
+        ? Array.from({ length: 20 }, (_, index) => ({
+          id: `set-${index}`,
+          state: 3,
+          fullRoundText: 'Round 1',
+          displayScore: null,
+          winnerId: null,
+          startedAt: null,
+          completedAt: null,
+          vodUrl: null,
+          stream: null,
+          phaseGroup: { phase: { bracketType: 'DOUBLE_ELIMINATION' } },
+          slots: [],
+          games: [],
+        }))
+        : page === 2
+          ? [{
+            id: 'set-last',
+            state: 3,
+            fullRoundText: 'Final',
+            displayScore: null,
+            winnerId: null,
+            startedAt: null,
+            completedAt: null,
+            vodUrl: null,
+            stream: null,
+            phaseGroup: { phase: { bracketType: 'DOUBLE_ELIMINATION' } },
+            slots: [],
+            games: [],
+          }]
+          : []
+      return Response.json({ data: { event: { sets: { nodes: sets } } } })
+    }
+    throw new Error('Unexpected start.gg request.')
+  }
+
+  const imported = await importTournament('paa-pagination')
+  assert.deepEqual(requestedPages, [1, 2])
+  assert.equal(imported.events[0].sets.length, 21)
 })

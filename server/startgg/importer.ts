@@ -15,7 +15,8 @@ import {
 } from './queries.js'
 import { requestStartggGraphQL } from './client.js'
 
-const PAGE_SIZE = 100
+const ENTRANTS_PAGE_SIZE = 100
+const SETS_PAGE_SIZE = 20
 
 enum StartggSetState {
   Active = 2,
@@ -50,6 +51,7 @@ interface RawParticipant {
 interface RawEntrant {
   id: string
   name: string
+  initialSeedNum: number | null
   standing: { placement: number | null } | null
   participants: RawParticipant[] | null
 }
@@ -69,6 +71,7 @@ interface RawSetPage {
         id: string
         state: number
         fullRoundText: string | null
+        phaseGroup: { phase: { bracketType: number | string | null } | null } | null
         displayScore: string | null
         winnerId: string | null
         startedAt: number | null
@@ -145,7 +148,7 @@ async function fetchEntrants(eventId: string): Promise<ImportedEntrant[]> {
     const data = await requestStartggGraphQL<EntrantPage>(ENTRANTS_QUERY, {
       eventId,
       page,
-      perPage: PAGE_SIZE,
+      perPage: ENTRANTS_PAGE_SIZE,
     })
     const nodes = data.event?.entrants?.nodes ?? []
     entrants.push(...nodes.map((raw) => {
@@ -165,10 +168,11 @@ async function fetchEntrants(eventId: string): Promise<ImportedEntrant[]> {
         id: String(raw.id),
         name: raw.name,
         placement: raw.standing?.placement ?? null,
+        seed: raw.initialSeedNum ?? null,
         participants,
       }
     }))
-    if (nodes.length < PAGE_SIZE) break
+    if (nodes.length < ENTRANTS_PAGE_SIZE) break
   }
   return entrants
 }
@@ -187,7 +191,7 @@ async function fetchEventResults(eventId: string): Promise<{
     const data = await requestStartggGraphQL<RawSetPage>(SETS_QUERY, {
       eventId,
       page,
-      perPage: PAGE_SIZE,
+      perPage: SETS_PAGE_SIZE,
     })
     const sets = data.event?.sets?.nodes ?? []
     for (const set of sets) {
@@ -206,6 +210,7 @@ async function fetchEventResults(eventId: string): Promise<{
         id: String(set.id),
         state: set.state,
         roundText: set.fullRoundText,
+        bracketType: set.phaseGroup?.phase?.bracketType ?? null,
         isDq: typeof set.displayScore === 'string'
           && (/\bDQ\b/i.test(set.displayScore) || /disqualif/i.test(set.displayScore)),
         winnerEntrantId: set.winnerId ? String(set.winnerId) : null,
@@ -238,7 +243,7 @@ async function fetchEventResults(eventId: string): Promise<{
         }
       }
     }
-    if (sets.length < PAGE_SIZE) break
+    if (sets.length < SETS_PAGE_SIZE) break
   }
   return { selections, stageUsage, sets: importedSets, bracketStarted }
 }
