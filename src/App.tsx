@@ -11,6 +11,7 @@ import { StageUsagePanel } from './features/character-usage/StageUsagePanel'
 import { EventLeaderboardPanel } from './features/podiums/EventLeaderboardPanel'
 import { PlayerHistoryPanel } from './features/player-history/PlayerHistoryPanel'
 import { PodiumPanel } from './features/podiums/PodiumPanel'
+import { PlayerOfTheYearPanel } from './features/poty/PlayerOfTheYearPanel'
 import { RoundsPanel } from './features/rounds/RoundsPanel'
 import { RunsPanel } from './features/runs/RunsPanel'
 import { UpsetsPanel } from './features/upsets/UpsetsPanel'
@@ -23,7 +24,7 @@ const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 function App() {
   const [year, setYear] = useState(String(CURRENT_YEAR))
   const [initialYearResolved, setInitialYearResolved] = useState(false)
-  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'stages' | 'participations' | 'rounds' | 'runs' | 'upsets'>('dashboard')
+  const [activePage, setActivePage] = useState<'dashboard' | 'poty' | 'characters' | 'stages' | 'participations' | 'rounds' | 'runs' | 'upsets'>('dashboard')
   const [status, setStatus] = useState<ApiStatus | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -176,6 +177,14 @@ function App() {
         >
           Upsets
         </button>
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'poty' ? 'page' : undefined}
+          onClick={() => setActivePage('poty')}
+        >
+          POTY
+        </button>
       </nav>
 
       {activePage === 'dashboard' ? (
@@ -194,6 +203,8 @@ function App() {
             <EventLeaderboardPanel loading={loading} stats={stats} />
           </div>
         </>
+      ) : activePage === 'poty' ? (
+        <PlayerOfTheYearPanel loading={loading} stats={stats} />
       ) : activePage === 'characters' ? (
         <CharacterUsagePanel loading={loading} stats={stats} />
       ) : activePage === 'stages' ? (

@@ -310,6 +310,39 @@ export interface RunsStats {
   }>
 }
 
+export interface PotyStats {
+  players: Array<{
+    playerId: string
+    gamerTag: string
+    mainEventsWon: number
+    podiumsReached: number
+    grandFinalsPlayed: number
+    winRate: number
+    setsWon: number
+    totalGamesWon: number
+    totalParticipations: number
+    totalCharactersUsed: number
+    tournaments: Array<{
+      tournamentId: string
+      tournamentName: string
+      startAt: number | null
+      setsPlayed: number
+      setsWon: number
+      setsDq: number
+      gamesWon: number
+      gamesPlayed: number
+    }>
+  }>
+  headToHeads: Array<{
+    playerOneId: string
+    playerOne: string
+    playerTwoId: string
+    playerTwo: string
+    playerOneWins: number
+    playerTwoWins: number
+  }>
+}
+
 export interface DashboardStats {
   year: number | 'all'
   tournamentCount: number
@@ -326,4 +359,5 @@ export interface DashboardStats {
   rounds: RoundsStats
   runs: RunsStats
   upsets: UpsetsStats
+  poty: PotyStats
 }
