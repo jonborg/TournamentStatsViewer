@@ -741,3 +741,130 @@ test('builds top-ten Rounds rankings from completed sets in the selected year', 
   assert.deepEqual(getDashboardStats(db, 2026).rounds.gameTenWins, [])
   assert.ok(rounds.longestSets.every(({ setId }) => !setId.includes('extra') && !setId.includes('next-year')))
 })
+
+test('builds year-scoped POTY metrics and candidate head-to-heads against all opponents', () => {
+  const start2026 = Math.floor(Date.UTC(2026, 0, 5, 15) / 1000)
+  const start2027 = Math.floor(Date.UTC(2027, 0, 5, 15) / 1000)
+  db.prepare(`
+    INSERT INTO tournaments (id, name, slug, start_at, synced_at)
+    VALUES ('poty-t1', 'POTY Tournament One', 'poty-t1', ?, 1),
+      ('poty-t2', 'POTY Tournament Two', 'poty-t2', ?, 1),
+      ('poty-t3', 'POTY Tournament Three', 'poty-t3', ?, 1)
+  `).run(start2026, start2026 + 86_400, start2027)
+  db.prepare(`
+    INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+    VALUES ('poty-main-a', 'poty-t1', 'Singles', ?, 1, 'Super Smash Bros. Ultimate'),
+      ('poty-side-a', 'poty-t1', 'Doubles', ?, 1, 'Super Smash Bros. Ultimate'),
+      ('poty-main-b', 'poty-t2', 'Singles', ?, 1, 'Super Smash Bros. Ultimate'),
+      ('poty-main-27', 'poty-t3', 'Singles', ?, 1, 'Super Smash Bros. Ultimate')
+  `).run(start2026, start2026 + 3_600, start2026 + 86_400, start2027)
+  db.prepare(`
+    INSERT INTO players (id, gamer_tag)
+    VALUES ('poty-a', 'Alice'), ('poty-b', 'Bea'),
+      ('poty-c', 'Charlie'), ('poty-d', 'Delta')
+  `).run()
+  db.prepare(`
+    INSERT INTO entrants (id, event_id, name, placement)
+    VALUES ('poty-a-main-a', 'poty-main-a', 'Alice', 1),
+      ('poty-b-main-a', 'poty-main-a', 'Bea', 2),
+      ('poty-c-main-a', 'poty-main-a', 'Charlie', 3),
+      ('poty-a-side-a', 'poty-side-a', 'Alice', 2),
+      ('poty-b-side-a', 'poty-side-a', 'Bea', 3),
+      ('poty-d-side-a', 'poty-side-a', 'Delta', 1),
+      ('poty-a-main-b', 'poty-main-b', 'Alice', 2),
+      ('poty-b-main-b', 'poty-main-b', 'Bea', 1),
+      ('poty-c-main-b', 'poty-main-b', 'Charlie', 3),
+      ('poty-a-main-27', 'poty-main-27', 'Alice', 1)
+  `).run()
+  db.prepare(`
+    INSERT INTO entrant_players (entrant_id, player_id)
+    VALUES ('poty-a-main-a', 'poty-a'), ('poty-b-main-a', 'poty-b'),
+      ('poty-c-main-a', 'poty-c'), ('poty-a-side-a', 'poty-a'),
+      ('poty-b-side-a', 'poty-b'), ('poty-d-side-a', 'poty-d'),
+      ('poty-a-main-b', 'poty-a'), ('poty-b-main-b', 'poty-b'),
+      ('poty-c-main-b', 'poty-c'), ('poty-a-main-27', 'poty-a')
+  `).run()
+
+  const insertSet = db.prepare(`
+    INSERT INTO sets (id, event_id, state, round_text, is_dq, winner_entrant_id)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `)
+  const insertSetEntrant = db.prepare(
+    'INSERT INTO set_entrants (set_id, entrant_id) VALUES (?, ?)',
+  )
+  const addSet = (
+    setId: string,
+    eventId: string,
+    roundText: string,
+    playerEntrants: [string, string],
+    winnerEntrantId: string,
+    state = 3,
+    isDq = false,
+  ) => {
+    insertSet.run(setId, eventId, state, roundText, Number(isDq), winnerEntrantId)
+    for (const entrantId of playerEntrants) insertSetEntrant.run(setId, entrantId)
+  }
+  addSet('poty-gf', 'poty-main-a', 'Grand Final', ['poty-a-main-a', 'poty-b-main-a'], 'poty-a-main-a')
+  addSet('poty-a-loss', 'poty-main-a', 'Winners Semi-Final', ['poty-a-main-a', 'poty-c-main-a'], 'poty-c-main-a')
+  addSet('poty-reset', 'poty-main-b', 'Grand Final Reset', ['poty-a-main-b', 'poty-b-main-b'], 'poty-b-main-b')
+  addSet('poty-side-gf', 'poty-side-a', 'Grand Final', ['poty-a-side-a', 'poty-d-side-a'], 'poty-d-side-a')
+  addSet('poty-dq', 'poty-main-a', 'Round 1', ['poty-a-main-a', 'poty-c-main-a'], 'poty-a-main-a', 3, true)
+  addSet('poty-incomplete', 'poty-main-a', 'Round 2', ['poty-a-main-a', 'poty-c-main-a'], 'poty-a-main-a', 2)
+
+  db.prepare(`
+    INSERT INTO character_selections (id, game_id, event_id, entrant_id, character_id, character_name)
+    VALUES ('poty-pyra', 'poty-game-1', 'poty-main-a', 'poty-a-main-a', 'pyra-id', 'Pyra'),
+      ('poty-mythra', 'poty-game-2', 'poty-main-a', 'poty-a-main-a', 'mythra-id', 'Mythra'),
+      ('poty-mario', 'poty-game-3', 'poty-main-a', 'poty-a-main-a', 'mario-id', 'Mario'),
+      ('poty-bea-pyra', 'poty-game-4', 'poty-main-a', 'poty-b-main-a', 'pyra-mythra-id', 'Pyra & Mythra'),
+      ('poty-a-2027', 'poty-game-5', 'poty-main-27', 'poty-a-main-27', 'mario-id', 'Mario')
+  `).run()
+
+  const stats2026 = getDashboardStats(db, 2026).poty
+  assert.deepEqual(stats2026.players.map((player) => ({
+    playerId: player.playerId,
+    mainEventsWon: player.mainEventsWon,
+    podiumsReached: player.podiumsReached,
+    grandFinalsPlayed: player.grandFinalsPlayed,
+    winRate: player.winRate,
+    setsWon: player.setsWon,
+    totalParticipations: player.totalParticipations,
+    totalCharactersUsed: player.totalCharactersUsed,
+  })).sort((left, right) => left.playerId.localeCompare(right.playerId)), [
+    {
+      playerId: 'poty-a',
+      mainEventsWon: 1,
+      podiumsReached: 3,
+      grandFinalsPlayed: 1,
+      winRate: 25,
+      setsWon: 1,
+      totalParticipations: 2,
+      totalCharactersUsed: 2,
+    },
+    {
+      playerId: 'poty-b',
+      mainEventsWon: 1,
+      podiumsReached: 3,
+      grandFinalsPlayed: 1,
+      winRate: 50,
+      setsWon: 1,
+      totalParticipations: 2,
+      totalCharactersUsed: 1,
+    },
+  ])
+  assert.deepEqual(stats2026.headToHeads.map((matchup) => ({
+    playerOne: matchup.playerOne,
+    playerTwo: matchup.playerTwo,
+    playerOneWins: matchup.playerOneWins,
+    playerTwoWins: matchup.playerTwoWins,
+  })), [
+    { playerOne: 'Alice', playerTwo: 'Bea', playerOneWins: 1, playerTwoWins: 1 },
+    { playerOne: 'Alice', playerTwo: 'Charlie', playerOneWins: 0, playerTwoWins: 1 },
+    { playerOne: 'Alice', playerTwo: 'Delta', playerOneWins: 0, playerTwoWins: 1 },
+  ])
+
+  const allYears = getDashboardStats(db, 'all').poty
+  assert.equal(allYears.players.find(({ playerId }) => playerId === 'poty-a')?.mainEventsWon, 2)
+  assert.equal(allYears.players.find(({ playerId }) => playerId === 'poty-a')?.totalParticipations, 3)
+  assert.ok(!stats2026.players.some(({ playerId }) => playerId === 'poty-d'))
+})

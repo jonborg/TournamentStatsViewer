@@ -142,6 +142,28 @@ export interface RunsStats {
   }>
 }
 
+export interface PotyStats {
+  players: Array<{
+    playerId: string
+    gamerTag: string
+    mainEventsWon: number
+    podiumsReached: number
+    grandFinalsPlayed: number
+    winRate: number
+    setsWon: number
+    totalParticipations: number
+    totalCharactersUsed: number
+  }>
+  headToHeads: Array<{
+    playerOneId: string
+    playerOne: string
+    playerTwoId: string
+    playerTwo: string
+    playerOneWins: number
+    playerTwoWins: number
+  }>
+}
+
 export interface DashboardStats {
   year: number | 'all'
   tournamentCount: number
@@ -184,6 +206,7 @@ export interface DashboardStats {
   rounds: RoundsStats
   runs: RunsStats
   upsets: UpsetsStats
+  poty: PotyStats
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
