@@ -144,16 +144,19 @@ function characterIconLabel(iconName: string): string {
 }
 
 function getTopPlayers(characters: DashboardStats['characterUsage']) {
-  const players = new Map<string, { gamerTag: string; characterIcons: Set<string> }>()
+  const players = new Map<string, { gamerTag: string; characterIcons: Map<string, number> }>()
 
   for (const character of characters) {
     const iconName = characterIconName(character.characterName)
     for (const player of character.players) {
       const usage = players.get(player.playerId) ?? {
         gamerTag: player.gamerTag,
-        characterIcons: new Set<string>(),
+        characterIcons: new Map<string, number>(),
       }
-      usage.characterIcons.add(iconName)
+      usage.characterIcons.set(
+        iconName,
+        (usage.characterIcons.get(iconName) ?? 0) + player.selections,
+      )
       players.set(player.playerId, usage)
     }
   }
@@ -161,9 +164,12 @@ function getTopPlayers(characters: DashboardStats['characterUsage']) {
   return Array.from(players, ([playerId, usage]) => ({
     playerId,
     gamerTag: usage.gamerTag,
-    characterIcons: [...usage.characterIcons].sort((left, right) => (
-      characterIconLabel(left).localeCompare(characterIconLabel(right))
-    )),
+    characterIcons: [...usage.characterIcons]
+      .sort(([leftName, leftUsage], [rightName, rightUsage]) => (
+        rightUsage - leftUsage
+        || characterIconLabel(leftName).localeCompare(characterIconLabel(rightName))
+      ))
+      .map(([iconName]) => iconName),
     total: usage.characterIcons.size,
   }))
     .sort((left, right) => right.total - left.total || left.gamerTag.localeCompare(right.gamerTag))
