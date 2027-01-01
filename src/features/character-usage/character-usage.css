@@ -1,6 +1,28 @@
-.character-list { display: grid; }
-.character-row { display: flex; align-items: center; gap: 12px; padding: 14px 2px; border-bottom: 1px solid var(--line); }
-.character-rank { color: #65758c; font: 11px 'DM Mono', monospace; }
-.character-name { flex: 1; font-size: 13px; }
-.character-count { min-width: 32px; color: var(--teal); text-align: right; font: 500 13px 'DM Mono', monospace; }
+.character-browser { display: grid; grid-template-columns: minmax(270px, .75fr) minmax(0, 1.35fr); gap: 20px; align-items: start; }
+.character-picker { min-width: 0; }
+.character-picker h3 { margin: 0 0 12px; font: 600 16px 'Space Grotesk', sans-serif; }
+.character-count-table, .stage-usage-table { table-layout: fixed; }
+.character-count-table th:first-child { width: 46%; }
+.character-count-table th:not(:first-child) { width: 18%; }
+.stage-usage-table th:first-child { width: 46%; }
+.stage-usage-table th:not(:first-child) { width: 18%; }
+.stage-name { overflow-wrap: anywhere; }
+.character-select { padding: 0; border: 0; color: #eaf0f8; background: transparent; text-align: left; cursor: pointer; }
+.character-select[aria-pressed="true"] { color: var(--teal); font-weight: 600; }
+.character-select:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+.usage-count { text-align: center; white-space: nowrap; }
+.character-total { margin: -4px 0 15px; color: var(--muted); font-size: 12px; }
+.character-details { padding-top: 17px; border-top: 1px solid var(--line); }
+.character-details h3 { margin: 0 0 9px; font: 600 16px 'Space Grotesk', sans-serif; }
+.character-breakdown-grid { display: grid; grid-template-columns: minmax(160px, .7fr) minmax(0, 1.3fr); gap: 16px; }
+.character-breakdown { min-width: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.character-breakdown h4 { margin: 0 0 12px; font: 600 14px 'Space Grotesk', sans-serif; }
+
+@media (max-width: 850px) {
+  .character-browser { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+  .character-breakdown-grid { grid-template-columns: 1fr; }
+}
 .footnote { margin: 14px 0 0; color: #77869b; font-size: 10px; line-height: 1.5; }

@@ -99,6 +99,7 @@ test('imports tournament entrants and recorded game character selections', async
     }
     if (request.query.includes('EventSelectionsForStats')) {
       assert.match(request.query, /state/)
+      assert.match(request.query, /stage\s*\{\s*id\s+name\s*\}/)
       return Response.json({
         data: {
           event: {
@@ -108,6 +109,7 @@ test('imports tournament entrants and recorded game character selections', async
                 state: 3,
                 games: [{
                   id: 'game-1',
+                  stage: { id: 'stage-1', name: 'Stage A' },
                   selections: [{
                     id: 'selection-1',
                     entrant: { id: 'n26' },
@@ -130,4 +132,9 @@ test('imports tournament entrants and recorded game character selections', async
   assert.equal(imported.events[0].entrants[0].placement, 1)
   assert.equal(imported.events[0].entrants[0].participants[0].playerId, 'player-1')
   assert.equal(imported.events[0].selections[0].characterName, 'Character A')
+  assert.deepEqual(imported.events[0].stageUsage, [{
+    gameId: 'game-1',
+    stageId: 'stage-1',
+    stageName: 'Stage A',
+  }])
 })

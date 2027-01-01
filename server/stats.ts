@@ -3,6 +3,7 @@ import {
   getCharacterSelections,
   getEntries,
   getEvents,
+  getStageSelections,
   listYears,
 } from './db.js'
 import type {
@@ -12,8 +13,10 @@ import type {
   EventStats,
   PlayerStats,
   PodiumEntry,
+  StageUsage,
   TournamentStats,
 } from './types.js'
+import { isMainEvent } from '../src/eventClassification.js'
 import { utcYearFromUnixSeconds } from '../src/shared/utils/time.js'
 
 export function parseYearFilter(value: unknown): number | 'all' {
@@ -86,6 +89,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
 
   const players = buildPlayerStats(entries)
   const characterUsage = buildCharacterUsage(db, year)
+  const stageUsage = buildStageUsage(db, year)
   const tournaments = [...tournamentMap.values()]
     .sort((left, right) => (right.startAt ?? 0) - (left.startAt ?? 0))
 
@@ -97,6 +101,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
     tournaments,
     players,
     characterUsage,
+    stageUsage,
   }
 }
 
@@ -156,12 +161,30 @@ function buildPlayerStats(entries: EntryRow[]): PlayerStats[] {
   }
 
   return [...playerMap.values()].sort((left, right) =>
-    left.gamerTag.localeCompare(right.gamerTag),
+    right.tournamentCount - left.tournamentCount
+    || left.gamerTag.localeCompare(right.gamerTag),
   )
 }
 
 function buildCharacterUsage(db: Database.Database, year: number | 'all'): CharacterUsage[] {
-  const counts = new Map<string, CharacterUsage>()
+  const counts = new Map<string, {
+    characterId: string
+    characterName: string
+    mainSelections: number
+    extraSelections: number
+    selections: number
+    selectionIds: Set<string>
+    players: Map<string, { playerId: string; gamerTag: string; selections: number }>
+    tournaments: Map<string, {
+      tournamentId: string
+      tournamentName: string
+      tournamentSlug: string
+      startAt: number | null
+      mainSelections: number
+      extraSelections: number
+      selections: number
+    }>
+  }>()
   for (const selection of getCharacterSelections(db)) {
     if (!matchesYear(selection.start_at, year)) continue
     let usage = counts.get(selection.character_id)
@@ -169,14 +192,107 @@ function buildCharacterUsage(db: Database.Database, year: number | 'all'): Chara
       usage = {
         characterId: selection.character_id,
         characterName: selection.character_name,
+        mainSelections: 0,
+        extraSelections: 0,
         selections: 0,
+        selectionIds: new Set(),
+        players: new Map(),
+        tournaments: new Map(),
       }
       counts.set(selection.character_id, usage)
     }
-    usage.selections += 1
+    const isNewSelection = !usage.selectionIds.has(selection.selection_id)
+    const isMain = isMainEvent({
+      name: selection.event_name,
+      startAt: selection.event_start_at,
+    })
+    if (isNewSelection) {
+      usage.selectionIds.add(selection.selection_id)
+      usage.selections += 1
+      if (isMain) {
+        usage.mainSelections += 1
+      } else {
+        usage.extraSelections += 1
+      }
+    }
+    if (selection.player_id !== null && selection.gamer_tag !== null) {
+      const player = usage.players.get(selection.player_id)
+      if (player) {
+        player.selections += 1
+      } else {
+        usage.players.set(selection.player_id, {
+          playerId: selection.player_id,
+          gamerTag: selection.gamer_tag,
+          selections: 1,
+        })
+      }
+    }
+    if (isNewSelection) {
+      const tournament = usage.tournaments.get(selection.tournament_id)
+      if (tournament) {
+        tournament.selections += 1
+        if (isMain) {
+          tournament.mainSelections += 1
+        } else {
+          tournament.extraSelections += 1
+        }
+      } else {
+        usage.tournaments.set(selection.tournament_id, {
+          tournamentId: selection.tournament_id,
+          tournamentName: selection.tournament_name,
+          tournamentSlug: selection.tournament_slug,
+          startAt: selection.start_at,
+          mainSelections: Number(isMain),
+          extraSelections: Number(!isMain),
+          selections: 1,
+        })
+      }
+    }
+  }
+  return [...counts.values()]
+    .map((usage) => ({
+      characterId: usage.characterId,
+      characterName: usage.characterName,
+      mainSelections: usage.mainSelections,
+      extraSelections: usage.extraSelections,
+      selections: usage.selections,
+      players: [...usage.players.values()].sort((left, right) =>
+        right.selections - left.selections || left.gamerTag.localeCompare(right.gamerTag),
+      ),
+      tournaments: [...usage.tournaments.values()].sort((left, right) =>
+        (right.startAt ?? 0) - (left.startAt ?? 0)
+        || left.tournamentName.localeCompare(right.tournamentName),
+      ),
+    }))
+    .sort((left, right) =>
+      right.selections - left.selections || left.characterName.localeCompare(right.characterName),
+    )
+}
+
+function buildStageUsage(db: Database.Database, year: number | 'all'): StageUsage[] {
+  const counts = new Map<string, StageUsage>()
+  for (const stage of getStageSelections(db)) {
+    if (!matchesYear(stage.start_at, year)) continue
+    let usage = counts.get(stage.stage_id)
+    if (!usage) {
+      usage = {
+        stageId: stage.stage_id,
+        stageName: stage.stage_name,
+        mainGames: 0,
+        extraGames: 0,
+        games: 0,
+      }
+      counts.set(stage.stage_id, usage)
+    }
+    if (isMainEvent({ name: stage.event_name, startAt: stage.event_start_at })) {
+      usage.mainGames += 1
+    } else {
+      usage.extraGames += 1
+    }
+    usage.games += 1
   }
   return [...counts.values()].sort((left, right) =>
-    right.selections - left.selections || left.characterName.localeCompare(right.characterName),
+    right.games - left.games || left.stageName.localeCompare(right.stageName),
   )
 }
 

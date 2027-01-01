@@ -17,6 +17,7 @@ import {
   listYears,
   prepareDiscoveryJobResume,
   saveDiscoveryPage,
+  saveTournament,
   startDiscoveryTournament,
 } from './db.js'
 import { utcYearStartUnixSeconds } from '../src/shared/utils/time.js'
@@ -71,6 +72,55 @@ test('adds event schedule and bracket progress columns to existing databases', (
   } finally {
     db?.close()
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('persists imported stage usage and replaces it when a tournament is re-synced', () => {
+  const db = createDatabase(':memory:')
+  const makeTournament = (stageId: string, stageName: string) => ({
+    tournament: {
+      id: 't-1',
+      name: 'PAA 2027',
+      slug: 'paa-2027',
+      startAt: utcYearStartUnixSeconds(2027),
+    },
+    events: [{
+      id: 'e-1',
+      name: 'Singles',
+      startAt: null,
+      videogameName: 'Example Game',
+      bracketStarted: true,
+      entrants: [{
+        id: 'n-1',
+        name: 'Player One',
+        placement: 1,
+        participants: [{
+          id: 'participant-1',
+          playerId: 'p-1',
+          gamerTag: 'Player One',
+          checkedIn: true,
+          verified: true,
+        }],
+      }],
+      selections: [],
+      stageUsage: [{ gameId: 'g-1', stageId, stageName }],
+    }],
+  })
+
+  try {
+    saveTournament(db, makeTournament('stage-1', 'Stage A'))
+    assert.deepEqual(
+      db.prepare('SELECT stage_id, stage_name FROM game_stages').get(),
+      { stage_id: 'stage-1', stage_name: 'Stage A' },
+    )
+
+    saveTournament(db, makeTournament('stage-2', 'Stage B'))
+    assert.deepEqual(
+      db.prepare('SELECT stage_id, stage_name FROM game_stages').get(),
+      { stage_id: 'stage-2', stage_name: 'Stage B' },
+    )
+  } finally {
+    db.close()
   }
 })
 

@@ -93,6 +93,13 @@ export function createDatabase(filename: string): Database.Database {
       character_name TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS game_stages (
+      game_id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      stage_id TEXT NOT NULL,
+      stage_name TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS discovery_jobs (
       id TEXT PRIMARY KEY,
       year INTEGER NOT NULL,
@@ -487,6 +494,10 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
         (id, game_id, event_id, entrant_id, character_id, character_name)
       VALUES (?, ?, ?, ?, ?, ?)
     `)
+    const insertStage = db.prepare(`
+      INSERT INTO game_stages (game_id, event_id, stage_id, stage_name)
+      VALUES (?, ?, ?, ?)
+    `)
 
     for (const event of tournament.events) {
       insertEvent.run(
@@ -520,6 +531,10 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
           selection.characterId,
           selection.characterName,
         )
+      }
+
+      for (const stage of event.stageUsage) {
+        insertStage.run(stage.gameId, event.id, stage.stageId, stage.stageName)
       }
     }
   })
@@ -583,13 +598,42 @@ export function getEntries(db: Database.Database): EntryRow[] {
 
 export function getCharacterSelections(db: Database.Database) {
   return db.prepare(`
-    SELECT c.character_id, c.character_name, t.start_at
+    SELECT c.id AS selection_id, c.character_id, c.character_name, p.id AS player_id,
+      p.gamer_tag, e.name AS event_name, e.start_at AS event_start_at,
+      t.id AS tournament_id, t.name AS tournament_name,
+      t.slug AS tournament_slug, t.start_at
     FROM character_selections c
     JOIN events e ON e.id = c.event_id
     JOIN tournaments t ON t.id = e.tournament_id
+    LEFT JOIN entrant_players ep ON ep.entrant_id = c.entrant_id
+    LEFT JOIN players p ON p.id = ep.player_id
   `).all() as Array<{
+    selection_id: string
     character_id: string
     character_name: string
+    player_id: string | null
+    gamer_tag: string | null
+    event_name: string
+    event_start_at: number | null
+    tournament_id: string
+    tournament_name: string
+    tournament_slug: string
+    start_at: number | null
+  }>
+}
+
+export function getStageSelections(db: Database.Database) {
+  return db.prepare(`
+    SELECT s.stage_id, s.stage_name, e.name AS event_name,
+      e.start_at AS event_start_at, t.start_at
+    FROM game_stages s
+    JOIN events e ON e.id = s.event_id
+    JOIN tournaments t ON t.id = e.tournament_id
+  `).all() as Array<{
+    stage_id: string
+    stage_name: string
+    event_name: string
+    event_start_at: number | null
     start_at: number | null
   }>
 }
