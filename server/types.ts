@@ -222,6 +222,14 @@ export interface RoundsStats {
     grandFinalResetsWon: number
     grandFinalResetsWonCausedByPlayer: number
   }>
+  topWinRate: Array<{
+    playerId: string
+    gamerTag: string
+    wins: number
+    losses: number
+    winRate: number
+    tournamentCount: number
+  }>
   gameFiveWins: Array<{ playerId: string; gamerTag: string; wins: number }>
   gameFourWins: Array<{ playerId: string; gamerTag: string; wins: number }>
   headToHeads: Array<{
@@ -283,6 +291,10 @@ export interface UpsetsStats {
 export interface DashboardStats {
   year: number | 'all'
   tournamentCount: number
+  distinctMainEventWinners: number
+  distinctCharacterCount: number
+  setsPlayed: number
+  gamesPlayed: number
   eventCount: number
   podiumFinishes: number
   tournaments: TournamentStats[]

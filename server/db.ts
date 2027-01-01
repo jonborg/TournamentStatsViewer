@@ -724,6 +724,7 @@ export interface RoundSetRow {
   event_id: string
   event_name: string
   event_start_at: number | null
+  tournament_id: string
   tournament_name: string
   tournament_slug: string
   tournament_start_at: number | null
@@ -740,7 +741,7 @@ export interface RoundSetRow {
 export function getRoundSets(db: Database.Database): RoundSetRow[] {
   return db.prepare(`
     SELECT s.id, s.event_id, e.name AS event_name, e.start_at AS event_start_at,
-      t.name AS tournament_name, t.slug AS tournament_slug,
+      t.id AS tournament_id, t.name AS tournament_name, t.slug AS tournament_slug,
       t.start_at AS tournament_start_at, s.state, s.round_text, s.bracket_type,
       s.is_dq, s.winner_entrant_id, s.started_at, s.completed_at, s.went_on_stream
     FROM sets s

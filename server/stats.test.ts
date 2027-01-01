@@ -324,6 +324,10 @@ test('builds year-specific podium, character and player tournament statistics', 
 
   const stats = getDashboardStats(db, 2026)
   assert.equal(stats.tournamentCount, 1)
+  assert.equal(stats.distinctMainEventWinners, 2)
+  assert.equal(stats.distinctCharacterCount, 1)
+  assert.equal(stats.setsPlayed, 0)
+  assert.equal(stats.gamesPlayed, 0)
   assert.equal(stats.eventCount, 1)
   assert.equal(stats.podiumFinishes, 1)
   assert.equal(stats.tournaments[0].events[0].startAt, start2026 + 54_000)
@@ -360,6 +364,7 @@ test('builds year-specific podium, character and player tournament statistics', 
   }])
   assert.deepEqual(stats.rounds, {
     grandFinals: [],
+    topWinRate: [],
     gameFiveWins: [],
     gameFourWins: [],
     headToHeads: [],
@@ -545,6 +550,16 @@ test('builds top-ten Rounds rankings from completed sets in the selected year', 
   assert.equal(rounds.gameFiveWins[0]?.wins, 11)
   assert.equal(rounds.gameFourWins.find(({ playerId }) => playerId === 'round-player-2')?.wins, 1)
   assert.equal(rounds.gameFiveWins.find(({ playerId }) => playerId === 'round-player-2')?.wins, 1)
+  assert.equal(getDashboardStats(db, 2026).setsPlayed, 18)
+  assert.equal(getDashboardStats(db, 2026).gamesPlayed, 90)
+  assert.deepEqual(rounds.topWinRate[0], {
+    playerId: 'round-player-3',
+    gamerTag: 'Player 03',
+    wins: 2,
+    losses: 0,
+    winRate: 100,
+    tournamentCount: 1,
+  })
   assert.deepEqual(rounds.headToHeads[0], {
     playerOne: 'Player 01',
     playerTwo: 'Player 02',

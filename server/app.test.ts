@@ -33,6 +33,7 @@ test('starts a persisted discovery job and exposes its completion status', async
     const statsPayload = await statsResponse.json() as {
       rounds: {
         grandFinals: unknown[]
+        topWinRate: unknown[]
         gameFourWins: unknown[]
         gameFiveWins: unknown[]
         headToHeads: unknown[]
@@ -46,6 +47,7 @@ test('starts a persisted discovery job and exposes its completion status', async
     }
     assert.deepEqual(statsPayload.rounds, {
       grandFinals: [],
+      topWinRate: [],
       gameFourWins: [],
       gameFiveWins: [],
       headToHeads: [],

@@ -60,21 +60,22 @@ export function RoundsPanel({
       </section>
 
       <section className="panel">
-        <PanelHeading title="Game 5 wins" detail="Individual Game 5 winners · top 10 players" />
+        <PanelHeading title="Top win rate" detail="Completed set win rate · top 10 players" />
         {loading ? <EmptyState>Loading rounds…</EmptyState> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Rank</th><th>Player</th><th>Wins</th></tr></thead>
+              <thead><tr><th>Rank</th><th>Player</th><th>Win rate</th><th>Tournaments</th></tr></thead>
               <tbody>
-                {(rounds?.gameFiveWins ?? []).map((player, index) => (
+                {(rounds?.topWinRate ?? []).map((player, index) => (
                   <tr key={player.playerId}>
                     <td>{index + 1}</td><td className="rounds-player">{player.gamerTag}</td>
-                    <td>{player.wins}</td>
+                    <td>{player.winRate.toFixed(1)}%</td>
+                    <td>{player.tournamentCount}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {!rounds?.gameFiveWins.length && <EmptyState>No Game 5 results for this year. Re-sync tournaments to import game winners.</EmptyState>}
+            {!rounds?.topWinRate.length && <EmptyState>No completed set results for this year. Re-sync tournaments to import sets.</EmptyState>}
           </div>
         )}
       </section>
@@ -116,6 +117,26 @@ export function RoundsPanel({
               </tbody>
             </table>
             {!rounds?.headToHeads.length && <EmptyState>No head-to-head set data for this year. Re-sync tournaments to import sets.</EmptyState>}
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <PanelHeading title="Game 5 wins" detail="Individual Game 5 winners · top 10 players" />
+        {loading ? <EmptyState>Loading rounds…</EmptyState> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Rank</th><th>Player</th><th>Wins</th></tr></thead>
+              <tbody>
+                {(rounds?.gameFiveWins ?? []).map((player, index) => (
+                  <tr key={player.playerId}>
+                    <td>{index + 1}</td><td className="rounds-player">{player.gamerTag}</td>
+                    <td>{player.wins}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!rounds?.gameFiveWins.length && <EmptyState>No Game 5 results for this year. Re-sync tournaments to import game winners.</EmptyState>}
           </div>
         )}
       </section>
