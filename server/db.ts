@@ -100,6 +100,31 @@ export function createDatabase(filename: string): Database.Database {
       stage_name TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS sets (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      state INTEGER NOT NULL,
+      round_text TEXT,
+      is_dq INTEGER NOT NULL DEFAULT 0,
+      winner_entrant_id TEXT REFERENCES entrants(id) ON DELETE SET NULL,
+      started_at INTEGER,
+      completed_at INTEGER,
+      went_on_stream INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS set_entrants (
+      set_id TEXT NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+      entrant_id TEXT NOT NULL REFERENCES entrants(id) ON DELETE CASCADE,
+      PRIMARY KEY (set_id, entrant_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS games (
+      id TEXT PRIMARY KEY,
+      set_id TEXT NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+      order_num INTEGER NOT NULL,
+      winner_entrant_id TEXT REFERENCES entrants(id) ON DELETE SET NULL
+    );
+
     CREATE TABLE IF NOT EXISTS discovery_jobs (
       id TEXT PRIMARY KEY,
       year INTEGER NOT NULL,
@@ -143,9 +168,22 @@ export function createDatabase(filename: string): Database.Database {
       ON entrant_players(player_id);
     CREATE INDEX IF NOT EXISTS character_selections_event_id_idx
       ON character_selections(event_id);
+    CREATE INDEX IF NOT EXISTS sets_event_id_idx
+      ON sets(event_id);
+    CREATE INDEX IF NOT EXISTS set_entrants_entrant_id_idx
+      ON set_entrants(entrant_id);
+    CREATE INDEX IF NOT EXISTS games_set_id_idx
+      ON games(set_id);
   `)
 
   const eventColumns = db.pragma('table_info(events)') as Array<{ name: string }>
+  const setColumns = db.pragma('table_info(sets)') as Array<{ name: string }>
+  if (!setColumns.some(({ name }) => name === 'is_dq')) {
+    db.exec('ALTER TABLE sets ADD COLUMN is_dq INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!setColumns.some(({ name }) => name === 'went_on_stream')) {
+    db.exec('ALTER TABLE sets ADD COLUMN went_on_stream INTEGER NOT NULL DEFAULT 0')
+  }
   if (!eventColumns.some(({ name }) => name === 'start_at')) {
     db.exec('ALTER TABLE events ADD COLUMN start_at INTEGER')
   }
@@ -498,6 +536,19 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
       INSERT INTO game_stages (game_id, event_id, stage_id, stage_name)
       VALUES (?, ?, ?, ?)
     `)
+    const insertSet = db.prepare(`
+      INSERT INTO sets
+        (id, event_id, state, round_text, is_dq, winner_entrant_id, started_at, completed_at, went_on_stream)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    const insertSetEntrant = db.prepare(`
+      INSERT OR IGNORE INTO set_entrants (set_id, entrant_id)
+      VALUES (?, ?)
+    `)
+    const insertGame = db.prepare(`
+      INSERT INTO games (id, set_id, order_num, winner_entrant_id)
+      VALUES (?, ?, ?, ?)
+    `)
 
     for (const event of tournament.events) {
       insertEvent.run(
@@ -519,6 +570,26 @@ export function saveTournament(db: Database.Database, data: TournamentImport): v
             participant.checkedIn === null ? null : Number(participant.checkedIn),
             participant.verified === null ? null : Number(participant.verified),
           )
+        }
+      }
+
+      for (const set of event.sets) {
+        insertSet.run(
+          set.id,
+          event.id,
+          set.state,
+          set.roundText,
+          Number(set.isDq),
+          set.winnerEntrantId,
+          set.startedAt,
+          set.completedAt,
+          Number(set.wentOnStream),
+        )
+        for (const entrantId of set.entrantIds) {
+          insertSetEntrant.run(set.id, entrantId)
+        }
+        for (const game of set.games) {
+          insertGame.run(game.id, set.id, game.orderNum, game.winnerEntrantId)
         }
       }
 
@@ -635,6 +706,73 @@ export function getStageSelections(db: Database.Database) {
     event_name: string
     event_start_at: number | null
     start_at: number | null
+  }>
+}
+
+export interface RoundSetRow {
+  id: string
+  event_id: string
+  event_name: string
+  event_start_at: number | null
+  tournament_name: string
+  tournament_slug: string
+  tournament_start_at: number | null
+  state: number
+  round_text: string | null
+  is_dq: number
+  winner_entrant_id: string | null
+  started_at: number | null
+  completed_at: number | null
+  went_on_stream: number
+}
+
+export function getRoundSets(db: Database.Database): RoundSetRow[] {
+  return db.prepare(`
+    SELECT s.id, s.event_id, e.name AS event_name, e.start_at AS event_start_at,
+      t.name AS tournament_name, t.slug AS tournament_slug,
+      t.start_at AS tournament_start_at, s.state, s.round_text,
+      s.is_dq, s.winner_entrant_id, s.started_at, s.completed_at, s.went_on_stream
+    FROM sets s
+    JOIN events e ON e.id = s.event_id
+    JOIN tournaments t ON t.id = e.tournament_id
+    ORDER BY t.start_at DESC, e.name COLLATE NOCASE
+  `).all() as RoundSetRow[]
+}
+
+export function getRoundSetEntrants(db: Database.Database): Array<{
+  set_id: string
+  entrant_id: string
+  player_id: string
+  gamer_tag: string
+}> {
+  return db.prepare(`
+    SELECT se.set_id, n.id AS entrant_id, p.id AS player_id, p.gamer_tag
+    FROM set_entrants se
+    JOIN entrants n ON n.id = se.entrant_id
+    JOIN entrant_players ep ON ep.entrant_id = n.id
+    JOIN players p ON p.id = ep.player_id
+    ORDER BY p.gamer_tag COLLATE NOCASE
+  `).all() as Array<{
+    set_id: string
+    entrant_id: string
+    player_id: string
+    gamer_tag: string
+  }>
+}
+
+export function getRoundGames(db: Database.Database): Array<{
+  set_id: string
+  order_num: number
+  winner_entrant_id: string | null
+}> {
+  return db.prepare(`
+    SELECT set_id, order_num, winner_entrant_id
+    FROM games
+    ORDER BY set_id, order_num
+  `).all() as Array<{
+    set_id: string
+    order_num: number
+    winner_entrant_id: string | null
   }>
 }
 

@@ -54,6 +54,26 @@ export interface ImportedEvent {
   entrants: ImportedEntrant[]
   selections: ImportedCharacterSelection[]
   stageUsage: ImportedStageUsage[]
+  sets: ImportedSet[]
+}
+
+export interface ImportedSet {
+  id: string
+  state: number
+  roundText: string | null
+  isDq: boolean
+  winnerEntrantId: string | null
+  startedAt: number | null
+  completedAt: number | null
+  wentOnStream: boolean
+  entrantIds: string[]
+  games: ImportedGame[]
+}
+
+export interface ImportedGame {
+  id: string
+  orderNum: number
+  winnerEntrantId: string | null
 }
 
 export interface ImportedEntrant {
@@ -190,6 +210,38 @@ export interface StageUsage {
   games: number
 }
 
+export interface RoundsStats {
+  grandFinals: Array<{
+    playerId: string
+    gamerTag: string
+    participations: number
+    grandFinalsWon: number
+    grandFinalsWonCausingReset: number
+    grandFinalResetsWon: number
+    grandFinalResetsWonCausedByPlayer: number
+  }>
+  gameFiveWins: Array<{ playerId: string; gamerTag: string; wins: number }>
+  gameFourWins: Array<{ playerId: string; gamerTag: string; wins: number }>
+  headToHeads: Array<{
+    playerOne: string
+    playerTwo: string
+    playerOneWins: number
+    playerTwoWins: number
+  }>
+  longestSets: Array<{
+    setId: string
+    tournamentName: string
+    tournamentSlug: string
+    eventName: string
+    players: string[]
+    durationSeconds: number
+    startedAt: number
+    completedAt: number
+    timingSource: 'set-start'
+    wentOnStream: boolean
+  }>
+}
+
 export interface DashboardStats {
   year: number | 'all'
   tournamentCount: number
@@ -199,4 +251,5 @@ export interface DashboardStats {
   players: PlayerStats[]
   characterUsage: CharacterUsage[]
   stageUsage: StageUsage[]
+  rounds: RoundsStats
 }

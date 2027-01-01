@@ -2,7 +2,9 @@ import type {
   ImportedCharacterSelection,
   ImportedEntrant,
   ImportedEvent,
+  ImportedGame,
   ImportedParticipant,
+  ImportedSet,
   ImportedStageUsage,
   TournamentImport,
 } from '../types.js'
@@ -66,8 +68,18 @@ interface RawSetPage {
       nodes: Array<{
         id: string
         state: number
+        fullRoundText: string | null
+        displayScore: string | null
+        winnerId: string | null
+        startedAt: number | null
+        completedAt: number | null
+        vodUrl: string | null
+        stream: { id: string } | null
+        slots: Array<{ entrant: { id: string } | null } | null> | null
         games: Array<{
           id: string
+          orderNum: number
+          winnerId: string | null
           stage: { id: string; name: string } | null
           selections: Array<{
             id: string
@@ -164,10 +176,12 @@ async function fetchEntrants(eventId: string): Promise<ImportedEntrant[]> {
 async function fetchEventResults(eventId: string): Promise<{
   selections: ImportedCharacterSelection[]
   stageUsage: ImportedStageUsage[]
+  sets: ImportedSet[]
   bracketStarted: boolean
 }> {
   const selections: ImportedCharacterSelection[] = []
   const stageUsage: ImportedStageUsage[] = []
+  const importedSets: ImportedSet[] = []
   let bracketStarted = false
   for (let page = 1; ; page += 1) {
     const data = await requestStartggGraphQL<RawSetPage>(SETS_QUERY, {
@@ -183,6 +197,27 @@ async function fetchEventResults(eventId: string): Promise<{
       ) {
         bracketStarted = true
       }
+      const games: ImportedGame[] = (set.games ?? []).map((game) => ({
+        id: String(game.id),
+        orderNum: game.orderNum,
+        winnerEntrantId: game.winnerId ? String(game.winnerId) : null,
+      }))
+      importedSets.push({
+        id: String(set.id),
+        state: set.state,
+        roundText: set.fullRoundText,
+        isDq: typeof set.displayScore === 'string'
+          && (/\bDQ\b/i.test(set.displayScore) || /disqualif/i.test(set.displayScore)),
+        winnerEntrantId: set.winnerId ? String(set.winnerId) : null,
+        startedAt: set.startedAt,
+        completedAt: set.completedAt,
+        wentOnStream: Boolean(set.stream) || Boolean(set.vodUrl),
+        entrantIds: [...new Set((set.slots ?? [])
+          .map((slot) => slot?.entrant?.id)
+          .filter((id): id is string => Boolean(id))
+          .map(String))],
+        games,
+      })
       for (const game of set.games ?? []) {
         if (game.stage?.id && game.stage.name) {
           stageUsage.push({
@@ -205,7 +240,7 @@ async function fetchEventResults(eventId: string): Promise<{
     }
     if (sets.length < PAGE_SIZE) break
   }
-  return { selections, stageUsage, bracketStarted }
+  return { selections, stageUsage, sets: importedSets, bracketStarted }
 }
 
 export async function importTournament(input: string): Promise<TournamentImport> {

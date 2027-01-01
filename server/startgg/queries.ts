@@ -81,14 +81,26 @@ export const ENTRANTS_QUERY = `
 `
 
 export const SETS_QUERY = `
-  query EventSelectionsForStats($eventId: ID!, $page: Int!, $perPage: Int!) {
+  query EventSetsForStats($eventId: ID!, $page: Int!, $perPage: Int!) {
     event(id: $eventId) {
       sets(page: $page, perPage: $perPage) {
         nodes {
           id
           state
+          fullRoundText
+          displayScore
+          winnerId
+          startedAt
+          completedAt
+          vodUrl
+          stream { id }
+          slots {
+            entrant { id }
+          }
           games {
             id
+            orderNum
+            winnerId
             stage { id name }
             selections {
               id

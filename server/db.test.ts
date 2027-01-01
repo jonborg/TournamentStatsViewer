@@ -40,7 +40,7 @@ test('lists available years using UTC timestamp boundaries', () => {
   }
 })
 
-test('adds event schedule and bracket progress columns to existing databases', () => {
+test('migrates event schedule and set metadata columns in existing databases', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'tournament-stats-'))
   const filename = path.join(directory, 'legacy.sqlite')
   const legacyDb = new Database(filename)
@@ -54,6 +54,15 @@ test('adds event schedule and bracket progress columns to existing databases', (
     );
     CREATE TABLE entrants (id TEXT PRIMARY KEY, event_id TEXT, placement INTEGER);
     CREATE TABLE character_selections (id TEXT PRIMARY KEY, event_id TEXT);
+    CREATE TABLE sets (
+      id TEXT PRIMARY KEY,
+      event_id TEXT,
+      state INTEGER,
+      round_text TEXT,
+      winner_entrant_id TEXT,
+      started_at INTEGER,
+      completed_at INTEGER
+    );
     INSERT INTO events (id, tournament_id, name) VALUES ('event-1', 'tournament-1', 'Singles');
     INSERT INTO entrants (id, event_id, placement) VALUES ('entrant-1', 'event-1', 1);
   `)
@@ -69,6 +78,14 @@ test('adds event schedule and bracket progress columns to existing databases', (
       db.prepare('SELECT start_at, bracket_started FROM events WHERE id = ?').get('event-1'),
       { start_at: null, bracket_started: 1 },
     )
+    const tables = db.prepare(`
+      SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name IN ('sets', 'set_entrants', 'games')
+    `).all() as Array<{ name: string }>
+    assert.deepEqual(tables.map(({ name }) => name).sort(), ['games', 'set_entrants', 'sets'])
+    const setColumns = db.pragma('table_info(sets)') as Array<{ name: string }>
+    assert.ok(setColumns.some(({ name }) => name === 'is_dq'))
+    assert.ok(setColumns.some(({ name }) => name === 'went_on_stream'))
   } finally {
     db?.close()
     rmSync(directory, { recursive: true, force: true })
@@ -104,6 +121,18 @@ test('persists imported stage usage and replaces it when a tournament is re-sync
       }],
       selections: [],
       stageUsage: [{ gameId: 'g-1', stageId, stageName }],
+      sets: [{
+        id: 'set-1',
+        state: 3,
+        roundText: 'Grand Final',
+        isDq: false,
+        winnerEntrantId: 'n-1',
+        startedAt: 1_800_000_000,
+        completedAt: 1_800_000_300,
+        wentOnStream: true,
+        entrantIds: ['n-1'],
+        games: [{ id: 'game-1', orderNum: 1, winnerEntrantId: 'n-1' }],
+      }],
     }],
   })
 
@@ -113,11 +142,37 @@ test('persists imported stage usage and replaces it when a tournament is re-sync
       db.prepare('SELECT stage_id, stage_name FROM game_stages').get(),
       { stage_id: 'stage-1', stage_name: 'Stage A' },
     )
+    assert.deepEqual(
+      db.prepare(`
+        SELECT round_text, is_dq, winner_entrant_id, started_at, completed_at, went_on_stream
+        FROM sets
+      `).get(),
+      {
+        round_text: 'Grand Final',
+        is_dq: 0,
+        winner_entrant_id: 'n-1',
+        started_at: 1_800_000_000,
+        completed_at: 1_800_000_300,
+        went_on_stream: 1,
+      },
+    )
+    assert.deepEqual(
+      db.prepare('SELECT order_num, winner_entrant_id FROM games').get(),
+      { order_num: 1, winner_entrant_id: 'n-1' },
+    )
 
     saveTournament(db, makeTournament('stage-2', 'Stage B'))
     assert.deepEqual(
       db.prepare('SELECT stage_id, stage_name FROM game_stages').get(),
       { stage_id: 'stage-2', stage_name: 'Stage B' },
+    )
+    assert.equal(
+      (db.prepare('SELECT COUNT(*) AS count FROM sets').get() as { count: number }).count,
+      1,
+    )
+    assert.equal(
+      (db.prepare('SELECT COUNT(*) AS count FROM games').get() as { count: number }).count,
+      1,
     )
   } finally {
     db.close()
