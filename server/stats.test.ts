@@ -65,6 +65,72 @@ test('formats tournament edition links and falls back when a slug has no edition
   assert.equal(tournamentEditionNumber('other-event'), null)
 })
 
+test('lists every main-event win streak by length and first completion', () => {
+  const firstTournament = Math.floor(Date.UTC(2026, 0, 1) / 1000)
+  const tournamentRows = Array.from({ length: 7 }, (_, index) => {
+    const edition = index + 1
+    return [
+      `streak-tournament-${edition}`,
+      `Por Água Abaixo #${edition}`,
+      `tournament/por-gua-abaixo-${edition}-streak`,
+      firstTournament + index * 86_400,
+    ] as const
+  })
+  const insertTournament = db.prepare(`
+    INSERT INTO tournaments (id, name, slug, start_at, synced_at)
+    VALUES (?, ?, ?, ?, 1)
+  `)
+  const insertEvent = db.prepare(`
+    INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+    VALUES (?, ?, ?, ?, 1, 'Example Game')
+  `)
+  const insertPlayer = db.prepare('INSERT INTO players (id, gamer_tag) VALUES (?, ?)')
+  const insertEntrant = db.prepare(`
+    INSERT INTO entrants (id, event_id, name, placement) VALUES (?, ?, ?, 1)
+  `)
+  const linkPlayer = db.prepare(`
+    INSERT INTO entrant_players (entrant_id, player_id) VALUES (?, ?)
+  `)
+  insertPlayer.run('streak-player-one', 'Player One')
+  insertPlayer.run('streak-player-two', 'Player Two')
+
+  const winners = [
+    'streak-player-one',
+    'streak-player-one',
+    'streak-player-one',
+    'streak-player-two',
+    'streak-player-two',
+    'streak-player-one',
+    'streak-player-one',
+  ]
+  for (const [index, [tournamentId, name, slug, startAt]] of tournamentRows.entries()) {
+    const eventId = `streak-event-${index + 1}`
+    const playerId = winners[index]!
+    const entrantId = `streak-entrant-${index + 1}`
+    insertTournament.run(tournamentId, name, slug, startAt)
+    insertEvent.run(eventId, tournamentId, 'Singles', startAt + 54_000)
+    insertEntrant.run(entrantId, eventId, playerId === 'streak-player-one' ? 'Player One' : 'Player Two')
+    linkPlayer.run(entrantId, playerId)
+    if (index === 3) {
+      const extraEventId = 'streak-extra-event'
+      const extraEntrantId = 'streak-extra-entrant'
+      insertEvent.run(extraEventId, tournamentId, 'Amateur Bracket', startAt + 54_000)
+      insertEntrant.run(extraEntrantId, extraEventId, 'Player One')
+      linkPlayer.run(extraEntrantId, 'streak-player-one')
+    }
+  }
+
+  assert.deepEqual(getDashboardStats(db, 'all').tournamentWinStreaks.map((streak) => ({
+    gamerTag: streak.gamerTag,
+    tournamentsWon: streak.tournamentsWon,
+    editions: streak.tournaments.map(({ slug }) => tournamentEditionNumber(slug)),
+  })), [
+    { gamerTag: 'Player One', tournamentsWon: 3, editions: [1, 2, 3] },
+    { gamerTag: 'Player Two', tournamentsWon: 2, editions: [4, 5] },
+    { gamerTag: 'Player One', tournamentsWon: 2, editions: [6, 7] },
+  ])
+})
+
 test('ranks seeded double-elimination upsets and cumulative player/event runs', () => {
   const start2026 = Math.floor(Date.UTC(2026, 0, 1) / 1000)
   const start2027 = Math.floor(Date.UTC(2027, 0, 1) / 1000)

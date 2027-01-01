@@ -15,6 +15,7 @@ import { PlayerOfTheYearPanel } from './features/poty/PlayerOfTheYearPanel'
 import { RoundsPanel } from './features/rounds/RoundsPanel'
 import { RunsPanel } from './features/runs/RunsPanel'
 import { UpsetsPanel } from './features/upsets/UpsetsPanel'
+import { TournamentWinStreaksPanel } from './features/win-streaks/TournamentWinStreaksPanel'
 import { StatCard } from './shared/components/StatCard'
 import { currentUtcYear } from './shared/utils/time'
 
@@ -197,6 +198,8 @@ function App() {
             <StatCard label="Sets played" value={loading ? '—' : String(stats?.setsPlayed ?? 0)} />
             <StatCard label="Games played" value={loading ? '—' : String(stats?.gamesPlayed ?? 0)} />
           </section>
+
+          <TournamentWinStreaksPanel loading={loading} stats={stats} />
 
           <div className="content-grid">
             <PodiumPanel loading={loading} stats={stats} />
