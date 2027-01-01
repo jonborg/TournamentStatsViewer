@@ -107,6 +107,20 @@ export interface UpsetsStats {
     upsetFactor: number
     upsetWins: number
   }>
+}
+
+export interface RunsStats {
+  undefeatedRuns: Array<{
+    playerId: string
+    gamerTag: string
+    eventId: string
+    tournamentName: string
+    tournamentSlug: string
+    tournamentStartAt: number | null
+    eventName: string
+    eventType: string
+    setsWon: number
+  }>
   longestLosersRuns: Array<{
     playerId: string
     gamerTag: string
@@ -160,6 +174,7 @@ export interface DashboardStats {
     games: number
   }>
   rounds: RoundsStats
+  runs: RunsStats
   upsets: UpsetsStats
 }
 

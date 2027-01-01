@@ -256,7 +256,7 @@ test('ranks longest consecutive Losers-bracket wins per player and event', () =>
     'losers-run-later-event',
   )
 
-  const runs = getDashboardStats(db, 2026).upsets.longestLosersRuns
+  const runs = getDashboardStats(db, 2026).runs.longestLosersRuns
   assert.deepEqual(runs.map(({ gamerTag, consecutiveWins, startRound, endRound }) => ({
     gamerTag,
     consecutiveWins,
@@ -280,6 +280,144 @@ test('ranks longest consecutive Losers-bracket wins per player and event', () =>
       consecutiveWins: 1,
       startRound: 'Losers Semi-Final',
       endRound: 'Losers Semi-Final',
+    },
+  ])
+})
+
+test('lists tournament winners with only set wins, oldest tournament first', () => {
+  const start2025 = Math.floor(Date.UTC(2025, 0, 1) / 1000)
+  const start2026 = Math.floor(Date.UTC(2026, 0, 1) / 1000)
+  db.prepare(`
+    INSERT INTO tournaments (id, name, slug, start_at, synced_at)
+    VALUES ('runs-old', 'Old tournament', 'old-tournament', ?, 1),
+      ('runs-new', 'New tournament', 'new-tournament', ?, 1)
+  `).run(start2025, start2026)
+  db.prepare(`
+    INSERT INTO events (id, tournament_id, name, start_at, bracket_started, videogame_name)
+    VALUES ('runs-old-event', 'runs-old', 'Singles', ?, 1, 'Example Game'),
+      ('runs-new-event', 'runs-new', 'Singles', ?, 1, 'Example Game')
+  `).run(start2025, start2026)
+
+  const players = [
+    ['runs-old-player', 'Oldest clean run', 'runs-old-event', 1],
+    ['runs-old-opponent', 'Old opponent', 'runs-old-event', 2],
+    ['runs-new-player', 'New clean run', 'runs-new-event', 1],
+    ['runs-new-opponent', 'New opponent', 'runs-new-event', 2],
+    ['runs-loser', 'Game loser', 'runs-old-event', null],
+    ['runs-loser-opponent', 'Losing run opponent', 'runs-old-event', null],
+    ['runs-unknown', 'Unknown game result', 'runs-old-event', null],
+    ['runs-unknown-opponent', 'Unknown result opponent', 'runs-old-event', null],
+    ['runs-non-champion', 'Undefeated non-champion', 'runs-old-event', 2],
+    ['runs-non-champion-opponent', 'Non-champion opponent', 'runs-old-event', null],
+    ['runs-game-loser', 'Champion with game loss', 'runs-old-event', 1],
+    ['runs-game-loser-opponent', 'Champion game-loss opponent', 'runs-old-event', null],
+  ] as const
+  const insertPlayer = db.prepare('INSERT INTO players (id, gamer_tag) VALUES (?, ?)')
+  const insertEntrant = db.prepare(`
+    INSERT INTO entrants (id, event_id, name, placement) VALUES (?, ?, ?, ?)
+  `)
+  const linkPlayer = db.prepare(`
+    INSERT INTO entrant_players (entrant_id, player_id) VALUES (?, ?)
+  `)
+  for (const [playerId, gamerTag, eventId, placement] of players) {
+    const entrantId = `entrant-${playerId}`
+    insertPlayer.run(playerId, gamerTag)
+    insertEntrant.run(entrantId, eventId, gamerTag, placement)
+    linkPlayer.run(entrantId, playerId)
+  }
+
+  const insertSet = db.prepare(`
+    INSERT INTO sets
+      (id, event_id, state, round_text, bracket_type, is_dq, winner_entrant_id)
+    VALUES (?, ?, 3, 'Round 1', ?, 0, ?)
+  `)
+  const insertSetEntrant = db.prepare('INSERT INTO set_entrants (set_id, entrant_id) VALUES (?, ?)')
+  const insertGame = db.prepare(`
+    INSERT INTO games (id, set_id, order_num, winner_entrant_id) VALUES (?, ?, ?, ?)
+  `)
+  const addSet = (
+    setId: string,
+    eventId: string,
+    entrantIds: [string, string],
+    setWinner: string,
+    gameWinners: Array<string | null>,
+    bracketType = 'SINGLE_ELIMINATION',
+  ) => {
+    insertSet.run(setId, eventId, bracketType, setWinner)
+    for (const entrantId of entrantIds) insertSetEntrant.run(setId, entrantId)
+    gameWinners.forEach((winner, index) => {
+      insertGame.run(`${setId}-game-${index}`, setId, index, winner)
+    })
+  }
+  const entrant = (playerId: string) => `entrant-${playerId}`
+  addSet(
+    'runs-old-set',
+    'runs-old-event',
+    [entrant('runs-old-player'), entrant('runs-old-opponent')],
+    entrant('runs-old-player'),
+    [entrant('runs-old-player'), entrant('runs-old-player')],
+  )
+  addSet(
+    'runs-new-set',
+    'runs-new-event',
+    [entrant('runs-new-player'), entrant('runs-new-opponent')],
+    entrant('runs-new-player'),
+    [entrant('runs-new-player')],
+    'ROUND_ROBIN',
+  )
+  addSet(
+    'runs-lost-set',
+    'runs-old-event',
+    [entrant('runs-loser'), entrant('runs-loser-opponent')],
+    entrant('runs-loser'),
+    [
+      entrant('runs-loser-opponent'),
+      entrant('runs-loser'),
+      entrant('runs-loser'),
+    ],
+  )
+  addSet(
+    'runs-unknown-set',
+    'runs-old-event',
+    [entrant('runs-unknown'), entrant('runs-unknown-opponent')],
+    entrant('runs-unknown'),
+    [null],
+  )
+  addSet(
+    'runs-non-champion-set',
+    'runs-old-event',
+    [entrant('runs-non-champion'), entrant('runs-non-champion-opponent')],
+    entrant('runs-non-champion'),
+    [entrant('runs-non-champion')],
+  )
+  addSet(
+    'runs-champion-game-loss-set',
+    'runs-old-event',
+    [entrant('runs-game-loser'), entrant('runs-game-loser-opponent')],
+    entrant('runs-game-loser'),
+    [
+      entrant('runs-game-loser-opponent'),
+      entrant('runs-game-loser'),
+    ],
+  )
+
+  assert.deepEqual(getDashboardStats(db, 'all').runs.undefeatedRuns.map((run) => ({
+    gamerTag: run.gamerTag,
+    tournamentName: run.tournamentName,
+    eventType: run.eventType,
+    setsWon: run.setsWon,
+  })), [
+    {
+      gamerTag: 'Oldest clean run',
+      tournamentName: 'Old tournament',
+      eventType: 'Single elimination',
+      setsWon: 1,
+    },
+    {
+      gamerTag: 'New clean run',
+      tournamentName: 'New tournament',
+      eventType: 'Round robin',
+      setsWon: 1,
     },
   ])
 })

@@ -42,6 +42,9 @@ test('starts a persisted discovery job and exposes its completion status', async
       upsets: {
         topUpsets: unknown[]
         topRuns: unknown[]
+      }
+      runs: {
+        undefeatedRuns: unknown[]
         longestLosersRuns: unknown[]
       }
     }
@@ -56,6 +59,9 @@ test('starts a persisted discovery job and exposes its completion status', async
     assert.deepEqual(statsPayload.upsets, {
       topUpsets: [],
       topRuns: [],
+    })
+    assert.deepEqual(statsPayload.runs, {
+      undefeatedRuns: [],
       longestLosersRuns: [],
     })
 
