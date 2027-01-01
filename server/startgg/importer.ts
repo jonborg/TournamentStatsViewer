@@ -212,7 +212,7 @@ async function fetchEventResults(eventId: string): Promise<{
         roundText: set.fullRoundText,
         bracketType: set.phaseGroup?.phase?.bracketType ?? null,
         isDq: typeof set.displayScore === 'string'
-          && (/\bDQ\b/i.test(set.displayScore) || /disqualif/i.test(set.displayScore)),
+          && set.displayScore.trim().toUpperCase() === 'DQ',
         winnerEntrantId: set.winnerId ? String(set.winnerId) : null,
         startedAt: set.startedAt,
         completedAt: set.completedAt,
