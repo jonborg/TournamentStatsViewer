@@ -172,10 +172,12 @@ function App() {
       {activePage === 'dashboard' ? (
         <>
           <section className="stat-grid" aria-label="Summary statistics">
-            <StatCard label="Tournaments" value={loading ? '—' : String(stats?.tournamentCount ?? 0)} />
-            <StatCard label="Events" value={loading ? '—' : String(stats?.eventCount ?? 0)} />
-            <StatCard label="Podium finishes" value={loading ? '—' : String(stats?.podiumFinishes ?? 0)} />
-            <StatCard label="Players" value={loading ? '—' : String(stats?.players.length ?? 0)} />
+            <StatCard label="Tournaments done" value={loading ? '—' : String(stats?.tournamentCount ?? 0)} />
+            <StatCard label="Unique players" value={loading ? '—' : String(stats?.players.length ?? 0)} />
+            <StatCard label="Distinct main-event winners" value={loading ? '—' : String(stats?.distinctMainEventWinners ?? 0)} />
+            <StatCard label="Distinct characters played" value={loading ? '—' : String(stats?.distinctCharacterCount ?? 0)} />
+            <StatCard label="Sets played" value={loading ? '—' : String(stats?.setsPlayed ?? 0)} />
+            <StatCard label="Games played" value={loading ? '—' : String(stats?.gamesPlayed ?? 0)} />
           </section>
 
           <div className="content-grid">

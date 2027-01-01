@@ -106,6 +106,20 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   const startedEvents = eventStats.filter((event) => event.bracketStarted)
   const characterUsage = buildCharacterUsage(db, year)
   const stageUsage = buildStageUsage(db, year)
+  const mainEventIds = new Set(startedEvents
+    .filter((event) => isMainEvent(event))
+    .map((event) => event.id))
+  const distinctMainEventWinners = new Set(entries
+    .filter((entry) => entry.placement === 1 && mainEventIds.has(entry.event_id))
+    .map((entry) => entry.player_id))
+  const playedSetIds = new Set(getRoundSets(db)
+    .filter((set) => matchesYear(set.tournament_start_at, year)
+      && set.state === COMPLETED_SET_STATE
+      && set.is_dq === 0)
+    .map((set) => set.id))
+  const gamesPlayed = getRoundGames(db)
+    .filter((game) => playedSetIds.has(game.set_id))
+    .length
   const rounds = buildRoundsStats(db, year)
   const upsets = buildUpsetsStats(db, year)
   const tournaments = [...tournamentMap.values()]
@@ -114,6 +128,10 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   return {
     year,
     tournamentCount: tournaments.length,
+    distinctMainEventWinners: distinctMainEventWinners.size,
+    distinctCharacterCount: characterUsage.length,
+    setsPlayed: playedSetIds.size,
+    gamesPlayed,
     eventCount: startedEvents.length,
     podiumFinishes: startedEvents.reduce((total, event) => total + event.podiums.length, 0),
     tournaments,
@@ -361,6 +379,13 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
   }
 
   const grandFinalCounts = new Map<string, RoundsStats['grandFinals'][number]>()
+  const winRateCounts = new Map<string, {
+    playerId: string
+    gamerTag: string
+    wins: number
+    losses: number
+    tournamentIds: Set<string>
+  }>()
   const gameFourCounts = new Map<string, { playerId: string; gamerTag: string; count: number }>()
   const gameFiveCounts = new Map<string, { playerId: string; gamerTag: string; count: number }>()
   const headToHeadCounts = new Map<string, {
@@ -399,6 +424,38 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
           || set.winner_entrant_id === rightEntrant[0])
       ) {
         const leftWon = set.winner_entrant_id === leftEntrant[0]
+        const winnerEntrant = leftWon ? leftEntrant : rightEntrant
+        const loserEntrant = leftWon ? rightEntrant : leftEntrant
+        for (const player of winnerEntrant[1].values()) {
+          let stats = winRateCounts.get(player.playerId)
+          if (!stats) {
+            stats = {
+              playerId: player.playerId,
+              gamerTag: player.gamerTag,
+              wins: 0,
+              losses: 0,
+              tournamentIds: new Set(),
+            }
+            winRateCounts.set(player.playerId, stats)
+          }
+          stats.wins += 1
+          stats.tournamentIds.add(set.tournament_id)
+        }
+        for (const player of loserEntrant[1].values()) {
+          let stats = winRateCounts.get(player.playerId)
+          if (!stats) {
+            stats = {
+              playerId: player.playerId,
+              gamerTag: player.gamerTag,
+              wins: 0,
+              losses: 0,
+              tournamentIds: new Set(),
+            }
+            winRateCounts.set(player.playerId, stats)
+          }
+          stats.losses += 1
+          stats.tournamentIds.add(set.tournament_id)
+        }
         for (const leftPlayer of leftEntrant[1].values()) {
           for (const rightPlayer of rightEntrant[1].values()) {
             if (leftPlayer.playerId === rightPlayer.playerId) continue
@@ -526,6 +583,24 @@ function buildRoundsStats(db: Database.Database, year: number | 'all'): RoundsSt
   return {
     grandFinals: [...grandFinalCounts.values()]
       .sort((left, right) => right.participations - left.participations
+        || left.gamerTag.localeCompare(right.gamerTag)
+        || left.playerId.localeCompare(right.playerId))
+      .slice(0, ROUNDS_RESULTS_LIMIT),
+    topWinRate: [...winRateCounts.values()]
+      .map((player) => {
+        const setsPlayed = player.wins + player.losses
+        return {
+          playerId: player.playerId,
+          gamerTag: player.gamerTag,
+          wins: player.wins,
+          losses: player.losses,
+          winRate: setsPlayed === 0 ? 0 : (player.wins / setsPlayed) * 100,
+          tournamentCount: player.tournamentIds.size,
+        }
+      })
+      .sort((left, right) => right.winRate - left.winRate
+        || right.tournamentCount - left.tournamentCount
+        || right.wins - left.wins
         || left.gamerTag.localeCompare(right.gamerTag)
         || left.playerId.localeCompare(right.playerId))
       .slice(0, ROUNDS_RESULTS_LIMIT),
