@@ -167,6 +167,13 @@ export interface TournamentStats {
   events: EventStats[]
 }
 
+export interface TournamentWinStreak {
+  playerId: string
+  gamerTag: string
+  tournamentsWon: number
+  tournaments: Array<Pick<TournamentStats, 'id' | 'name' | 'slug' | 'startAt'>>
+}
+
 export interface PlayerTournament {
   id: string
   name: string
@@ -353,6 +360,7 @@ export interface DashboardStats {
   eventCount: number
   podiumFinishes: number
   tournaments: TournamentStats[]
+  tournamentWinStreaks: TournamentWinStreak[]
   players: PlayerStats[]
   characterUsage: CharacterUsage[]
   stageUsage: StageUsage[]

@@ -22,6 +22,7 @@ import type {
   RunsStats,
   StageUsage,
   TournamentStats,
+  TournamentWinStreak,
   UpsetsStats,
 } from './types.js'
 import { isMainEvent } from '../src/eventClassification.js'
@@ -145,6 +146,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   const upsets = buildUpsetsStats(db, year)
   const tournaments = [...tournamentMap.values()]
     .sort((left, right) => (right.startAt ?? 0) - (left.startAt ?? 0))
+  const tournamentWinStreaks = buildTournamentWinStreaks(tournaments, mainEventIds, entries)
 
   return {
     year,
@@ -156,6 +158,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
     eventCount: startedEvents.length,
     podiumFinishes: startedEvents.reduce((total, event) => total + event.podiums.length, 0),
     tournaments,
+    tournamentWinStreaks,
     players,
     characterUsage,
     stageUsage,
@@ -164,6 +167,93 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
     upsets,
     poty: buildPotyStats(db, year, entries, startedEvents),
   }
+}
+
+function buildTournamentWinStreaks(
+  tournaments: TournamentStats[],
+  mainEventIds: Set<string>,
+  entries: EntryRow[],
+): TournamentWinStreak[] {
+  const winnersByTournament = new Map<string, Map<string, string>>()
+
+  for (const entry of entries) {
+    if (entry.placement !== 1 || !mainEventIds.has(entry.event_id)) continue
+    let winners = winnersByTournament.get(entry.tournament_id)
+    if (!winners) {
+      winners = new Map()
+      winnersByTournament.set(entry.tournament_id, winners)
+    }
+    winners.set(entry.player_id, entry.gamer_tag)
+  }
+
+  const chronologicalTournaments = [...tournaments].sort(compareTournamentChronology)
+  const streaks: TournamentWinStreak[] = []
+  const activeStreaks = new Map<string, {
+    gamerTag: string
+    tournaments: TournamentStats[]
+  }>()
+
+  const finishStreak = (playerId: string, streak: {
+    gamerTag: string
+    tournaments: TournamentStats[]
+  }) => {
+    if (streak.tournaments.length < 2) return
+    streaks.push({
+      playerId,
+      gamerTag: streak.gamerTag,
+      tournamentsWon: streak.tournaments.length,
+      tournaments: streak.tournaments.map(({ id, name, slug, startAt }) => ({
+        id,
+        name,
+        slug,
+        startAt,
+      })),
+    })
+  }
+
+  for (const tournament of chronologicalTournaments) {
+    const winners = winnersByTournament.get(tournament.id) ?? new Map()
+    for (const [playerId, streak] of activeStreaks) {
+      const previousTournament = streak.tournaments[streak.tournaments.length - 1]!
+      const previousEdition = tournamentEditionNumber(previousTournament.slug)
+      const currentEdition = tournamentEditionNumber(tournament.slug)
+      const editionGap = previousEdition !== null
+        && currentEdition !== null
+        && currentEdition !== previousEdition + 1
+      if (!winners.has(playerId) || editionGap) {
+        finishStreak(playerId, streak)
+        activeStreaks.delete(playerId)
+      }
+    }
+
+    for (const [playerId, gamerTag] of winners) {
+      const streak = activeStreaks.get(playerId)
+      if (streak) {
+        streak.tournaments.push(tournament)
+      } else {
+        activeStreaks.set(playerId, { gamerTag, tournaments: [tournament] })
+      }
+    }
+  }
+
+  for (const [playerId, streak] of activeStreaks) finishStreak(playerId, streak)
+
+  return streaks.sort((left, right) => {
+    const leftEnd = left.tournaments[left.tournaments.length - 1]!
+    const rightEnd = right.tournaments[right.tournaments.length - 1]!
+    return right.tournamentsWon - left.tournamentsWon
+      || compareTournamentChronology(leftEnd, rightEnd)
+      || left.gamerTag.localeCompare(right.gamerTag)
+  })
+}
+
+function compareTournamentChronology(
+  left: Pick<TournamentStats, 'id' | 'slug' | 'startAt'>,
+  right: Pick<TournamentStats, 'id' | 'slug' | 'startAt'>,
+): number {
+  return (left.startAt ?? 0) - (right.startAt ?? 0)
+    || (tournamentEditionNumber(left.slug) ?? 0) - (tournamentEditionNumber(right.slug) ?? 0)
+    || left.id.localeCompare(right.id)
 }
 
 export function seedTier(seed: number): number {
