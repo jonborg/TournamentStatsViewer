@@ -792,6 +792,9 @@ test('builds year-scoped POTY metrics and candidate head-to-heads against all op
   const insertSetEntrant = db.prepare(
     'INSERT INTO set_entrants (set_id, entrant_id) VALUES (?, ?)',
   )
+  const insertGame = db.prepare(
+    'INSERT INTO games (id, set_id, order_num, winner_entrant_id) VALUES (?, ?, ?, ?)',
+  )
   const addSet = (
     setId: string,
     eventId: string,
@@ -800,16 +803,74 @@ test('builds year-scoped POTY metrics and candidate head-to-heads against all op
     winnerEntrantId: string,
     state = 3,
     isDq = false,
+    gameWinners: Array<string | null> = [],
   ) => {
     insertSet.run(setId, eventId, state, roundText, Number(isDq), winnerEntrantId)
     for (const entrantId of playerEntrants) insertSetEntrant.run(setId, entrantId)
+    gameWinners.forEach((winner, index) => {
+      insertGame.run(`${setId}-game-${index + 1}`, setId, index + 1, winner)
+    })
   }
-  addSet('poty-gf', 'poty-main-a', 'Grand Final', ['poty-a-main-a', 'poty-b-main-a'], 'poty-a-main-a')
-  addSet('poty-a-loss', 'poty-main-a', 'Winners Semi-Final', ['poty-a-main-a', 'poty-c-main-a'], 'poty-c-main-a')
-  addSet('poty-reset', 'poty-main-b', 'Grand Final Reset', ['poty-a-main-b', 'poty-b-main-b'], 'poty-b-main-b')
-  addSet('poty-side-gf', 'poty-side-a', 'Grand Final', ['poty-a-side-a', 'poty-d-side-a'], 'poty-d-side-a')
-  addSet('poty-dq', 'poty-main-a', 'Round 1', ['poty-a-main-a', 'poty-c-main-a'], 'poty-a-main-a', 3, true)
-  addSet('poty-incomplete', 'poty-main-a', 'Round 2', ['poty-a-main-a', 'poty-c-main-a'], 'poty-a-main-a', 2)
+  addSet(
+    'poty-gf',
+    'poty-main-a',
+    'Grand Final',
+    ['poty-a-main-a', 'poty-b-main-a'],
+    'poty-a-main-a',
+    3,
+    false,
+    ['poty-a-main-a', 'poty-a-main-a', 'poty-b-main-a'],
+  )
+  addSet(
+    'poty-a-loss',
+    'poty-main-a',
+    'Winners Semi-Final',
+    ['poty-a-main-a', 'poty-c-main-a'],
+    'poty-c-main-a',
+    3,
+    false,
+    ['poty-c-main-a', 'poty-a-main-a'],
+  )
+  addSet(
+    'poty-reset',
+    'poty-main-b',
+    'Grand Final Reset',
+    ['poty-a-main-b', 'poty-b-main-b'],
+    'poty-b-main-b',
+    3,
+    false,
+    ['poty-b-main-b', null],
+  )
+  addSet(
+    'poty-side-gf',
+    'poty-side-a',
+    'Grand Final',
+    ['poty-a-side-a', 'poty-d-side-a'],
+    'poty-d-side-a',
+    3,
+    false,
+    ['poty-d-side-a'],
+  )
+  addSet(
+    'poty-dq',
+    'poty-main-a',
+    'Round 1',
+    ['poty-a-main-a', 'poty-c-main-a'],
+    'poty-a-main-a',
+    3,
+    true,
+    ['poty-a-main-a'],
+  )
+  addSet(
+    'poty-incomplete',
+    'poty-main-a',
+    'Round 2',
+    ['poty-a-main-a', 'poty-c-main-a'],
+    'poty-a-main-a',
+    2,
+    false,
+    ['poty-a-main-a'],
+  )
 
   db.prepare(`
     INSERT INTO character_selections (id, game_id, event_id, entrant_id, character_id, character_name)
@@ -862,6 +923,45 @@ test('builds year-scoped POTY metrics and candidate head-to-heads against all op
     { playerOne: 'Alice', playerTwo: 'Charlie', playerOneWins: 0, playerTwoWins: 1 },
     { playerOne: 'Alice', playerTwo: 'Delta', playerOneWins: 0, playerTwoWins: 1 },
   ])
+  assert.deepEqual(
+    stats2026.players.find(({ playerId }) => playerId === 'poty-a')?.tournaments.map(({
+      tournamentName,
+      setsPlayed,
+      setsWon,
+      setsDq,
+      gamesWon,
+      gamesPlayed,
+    }) => ({
+      tournamentName,
+      setsPlayed,
+      setsWon,
+      setsDq,
+      gamesWon,
+      gamesPlayed,
+    })),
+    [
+      {
+        tournamentName: 'POTY Tournament Two',
+        setsPlayed: 1,
+        setsWon: 0,
+        setsDq: 0,
+        gamesWon: 0,
+        gamesPlayed: 2,
+      },
+      {
+        tournamentName: 'POTY Tournament One',
+        setsPlayed: 3,
+        setsWon: 1,
+        setsDq: 1,
+        gamesWon: 3,
+        gamesPlayed: 6,
+      },
+    ],
+  )
+  assert.equal(
+    stats2026.players.find(({ playerId }) => playerId === 'poty-a')?.totalGamesWon,
+    3,
+  )
 
   const allYears = getDashboardStats(db, 'all').poty
   assert.equal(allYears.players.find(({ playerId }) => playerId === 'poty-a')?.mainEventsWon, 2)

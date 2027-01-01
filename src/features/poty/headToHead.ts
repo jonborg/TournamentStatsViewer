@@ -1,6 +1,6 @@
 import type { PotyStats } from '../../shared/api.js'
 
-const PAGE_SIZE = 10
+export const POTY_PAGE_SIZE = 10
 
 export function getPlayerHeadToHeads(
   playerId: string,
@@ -27,11 +27,11 @@ export function getPlayerHeadToHeads(
   })
 }
 
-export function paginateHeadToHeads<T>(items: T[], requestedPage: number) {
-  const pageCount = Math.ceil(items.length / PAGE_SIZE)
+export function paginateItems<T>(items: T[], requestedPage: number) {
+  const pageCount = Math.ceil(items.length / POTY_PAGE_SIZE)
   const page = Math.max(0, Math.min(requestedPage, Math.max(pageCount - 1, 0)))
   return {
-    items: items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE),
+    items: items.slice(page * POTY_PAGE_SIZE, (page + 1) * POTY_PAGE_SIZE),
     page,
     pageCount,
   }

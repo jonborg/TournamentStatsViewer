@@ -151,8 +151,19 @@ export interface PotyStats {
     grandFinalsPlayed: number
     winRate: number
     setsWon: number
+    totalGamesWon: number
     totalParticipations: number
     totalCharactersUsed: number
+    tournaments: Array<{
+      tournamentId: string
+      tournamentName: string
+      startAt: number | null
+      setsPlayed: number
+      setsWon: number
+      setsDq: number
+      gamesWon: number
+      gamesPlayed: number
+    }>
   }>
   headToHeads: Array<{
     playerOneId: string

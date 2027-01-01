@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   getPlayerHeadToHeads,
-  paginateHeadToHeads,
+  paginateItems,
 } from '../src/features/poty/headToHead.js'
 
 test("returns each player's H2H opponents with scores from that player's perspective", () => {
@@ -31,33 +31,33 @@ test("returns each player's H2H opponents with scores from that player's perspec
   ])
 })
 
-test('paginates head-to-head results in groups of at most ten', () => {
+test('paginates results in groups of at most ten', () => {
   const items = Array.from({ length: 23 }, (_, index) => index)
 
-  assert.deepEqual(paginateHeadToHeads(items, 0), {
+  assert.deepEqual(paginateItems(items, 0), {
     items: items.slice(0, 10),
     page: 0,
     pageCount: 3,
   })
-  assert.deepEqual(paginateHeadToHeads(items, 1), {
+  assert.deepEqual(paginateItems(items, 1), {
     items: items.slice(10, 20),
     page: 1,
     pageCount: 3,
   })
-  assert.deepEqual(paginateHeadToHeads(items, 2), {
+  assert.deepEqual(paginateItems(items, 2), {
     items: items.slice(20),
     page: 2,
     pageCount: 3,
   })
 })
 
-test('clamps a stale page when the H2H list shrinks', () => {
-  assert.deepEqual(paginateHeadToHeads([1, 2, 3], 4), {
+test('clamps an out-of-range page when a list shrinks', () => {
+  assert.deepEqual(paginateItems([1, 2, 3], 4), {
     items: [1, 2, 3],
     page: 0,
     pageCount: 1,
   })
-  assert.deepEqual(paginateHeadToHeads([], -1), {
+  assert.deepEqual(paginateItems([], -1), {
     items: [],
     page: 0,
     pageCount: 0,

@@ -1,11 +1,17 @@
 .poty-player-sections { display: grid; gap: 15px; }
-.poty-player-section { display: grid; gap: 18px; }
+.poty-player-section { display: grid; gap: 24px; }
 .poty-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .poty-metric { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .025); }
 .poty-metric dt { color: var(--muted); font: 10px 'DM Mono', monospace; text-transform: uppercase; letter-spacing: .04em; }
 .poty-metric dd { margin: 7px 0 0; color: #fff; font: 600 20px 'Space Grotesk', sans-serif; }
 .poty-subheading { margin: 0 0 10px; font: 600 15px 'Space Grotesk', sans-serif; }
-.poty-pagination { margin-top: 10px; }
+.poty-table-section { display: flex; flex-direction: column; min-width: 0; }
+.poty-table-section .table-wrap { flex: 1; }
+.poty-tournament-table, .poty-head-to-head-table { table-layout: fixed; }
+.poty-tournament-table td, .poty-head-to-head-table td { height: 39px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poty-tournament-table th:first-child { width: 40%; }
+.poty-tournament-table th:not(:first-child) { width: 12%; }
+.poty-head-to-head-table th:first-child { width: 70%; }
 
 @media (max-width: 850px) {
   .poty-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

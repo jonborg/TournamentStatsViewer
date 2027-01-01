@@ -823,6 +823,7 @@ function buildPotyStats(
     podiumEventIds: Set<string>
     tournamentIds: Set<string>
     characterIds: Set<string>
+    tournaments: Map<string, PotyStats['players'][number]['tournaments'][number]>
     grandFinalsPlayed: number
     setsPlayed: number
     setsWon: number
@@ -838,6 +839,7 @@ function buildPotyStats(
         podiumEventIds: new Set(),
         tournamentIds: new Set(),
         characterIds: new Set(),
+        tournaments: new Map(),
         grandFinalsPlayed: 0,
         setsPlayed: 0,
         setsWon: 0,
@@ -845,6 +847,18 @@ function buildPotyStats(
       players.set(entry.player_id, player)
     }
     player.tournamentIds.add(entry.tournament_id)
+    if (!player.tournaments.has(entry.tournament_id)) {
+      player.tournaments.set(entry.tournament_id, {
+        tournamentId: entry.tournament_id,
+        tournamentName: entry.tournament_name,
+        startAt: entry.start_at,
+        setsPlayed: 0,
+        setsWon: 0,
+        setsDq: 0,
+        gamesWon: 0,
+        gamesPlayed: 0,
+      })
+    }
     if (
       startedEventIds.has(entry.event_id)
       && entry.placement !== null
@@ -883,6 +897,16 @@ function buildPotyStats(
 
   const sets = getRoundSets(db).filter((set) => matchesYear(set.tournament_start_at, year))
   const setsById = new Map(sets.map((set) => [set.id, set]))
+  const gamesBySet = new Map<string, ReturnType<typeof getRoundGames>>()
+  for (const game of getRoundGames(db)) {
+    if (!setsById.has(game.set_id)) continue
+    let games = gamesBySet.get(game.set_id)
+    if (!games) {
+      games = []
+      gamesBySet.set(game.set_id, games)
+    }
+    games.push(game)
+  }
   const entrantsBySet = new Map<string, Map<string, Map<string, string>>>()
   for (const entrant of getRoundSetEntrants(db)) {
     if (!setsById.has(entrant.set_id)) continue
@@ -897,6 +921,30 @@ function buildPotyStats(
       entrants.set(entrant.entrant_id, participants)
     }
     participants.set(entrant.player_id, entrant.gamer_tag)
+  }
+
+  for (const set of sets) {
+    const entrants = entrantsBySet.get(set.id)
+    if (!entrants) continue
+    for (const [entrantId, participants] of entrants) {
+      for (const playerId of participants.keys()) {
+        if (!candidateIds.has(playerId)) continue
+        const tournament = players.get(playerId)?.tournaments.get(set.tournament_id)
+        if (!tournament) continue
+        if (set.is_dq !== 0) {
+          tournament.setsDq += 1
+          continue
+        }
+        if (set.state !== COMPLETED_SET_STATE) continue
+        tournament.setsPlayed += 1
+        if (set.winner_entrant_id === entrantId) tournament.setsWon += 1
+        const games = gamesBySet.get(set.id) ?? []
+        tournament.gamesPlayed += games.length
+        tournament.gamesWon += games.filter((game) =>
+          game.winner_entrant_id === entrantId,
+        ).length
+      }
+    }
   }
 
   const headToHeads = new Map<string, PotyStats['headToHeads'][number]>()
@@ -992,8 +1040,17 @@ function buildPotyStats(
       grandFinalsPlayed: player.grandFinalsPlayed,
       winRate: player.setsPlayed === 0 ? 0 : (player.setsWon / player.setsPlayed) * 100,
       setsWon: player.setsWon,
+      totalGamesWon: [...player.tournaments.values()].reduce(
+        (total, tournament) => total + tournament.gamesWon,
+        0,
+      ),
       totalParticipations: player.tournamentIds.size,
       totalCharactersUsed: player.characterIds.size,
+      tournaments: [...player.tournaments.values()].sort((left, right) =>
+        (right.startAt ?? 0) - (left.startAt ?? 0)
+        || left.tournamentName.localeCompare(right.tournamentName)
+        || left.tournamentId.localeCompare(right.tournamentId),
+      ),
     }))
     .sort((left, right) => right.mainEventsWon - left.mainEventsWon
       || right.podiumsReached - left.podiumsReached

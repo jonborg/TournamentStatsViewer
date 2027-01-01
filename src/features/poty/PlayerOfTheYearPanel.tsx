@@ -2,8 +2,48 @@ import { useState } from 'react'
 import type { DashboardStats } from '../../shared/api'
 import { EmptyState } from '../../shared/components/EmptyState'
 import { PanelHeading } from '../../shared/components/PanelHeading'
-import { getPlayerHeadToHeads, paginateHeadToHeads } from './headToHead'
+import { getPlayerHeadToHeads, paginateItems, POTY_PAGE_SIZE } from './headToHead'
 import './poty.css'
+
+function TablePlaceholderRows({ count, columns }: { count: number; columns: number }) {
+  return Array.from({ length: count }, (_, index) => (
+    <tr key={`placeholder-${index}`} className="table-placeholder-row" aria-hidden="true">
+      <td colSpan={columns} />
+    </tr>
+  ))
+}
+
+function TablePagination({
+  label,
+  page,
+  pageCount,
+  onPageChange,
+}: {
+  label: string
+  page: number
+  pageCount: number
+  onPageChange: (page: number) => void
+}) {
+  if (pageCount <= 1) {
+    return <div className="table-pagination table-pagination-placeholder" aria-hidden="true" />
+  }
+
+  return (
+    <nav className="table-pagination" aria-label={`${label} pagination`}>
+      <button type="button" disabled={page === 0} onClick={() => onPageChange(page - 1)}>
+        Previous
+      </button>
+      <span aria-live="polite">Page {page + 1} of {pageCount}</span>
+      <button
+        type="button"
+        disabled={page === pageCount - 1}
+        onClick={() => onPageChange(page + 1)}
+      >
+        Next
+      </button>
+    </nav>
+  )
+}
 
 export function PlayerOfTheYearPanel({
   loading,
@@ -13,6 +53,7 @@ export function PlayerOfTheYearPanel({
   stats: DashboardStats | null
 }) {
   const [requestedPages, setRequestedPages] = useState<Record<string, number>>({})
+  const [requestedTournamentPages, setRequestedTournamentPages] = useState<Record<string, number>>({})
   const players = stats?.poty.players ?? []
   const headToHeads = stats?.poty.headToHeads ?? []
 
@@ -34,7 +75,15 @@ export function PlayerOfTheYearPanel({
           items: visibleHeadToHeads,
           page,
           pageCount,
-        } = paginateHeadToHeads(playerHeadToHeads, requestedPages[player.playerId] ?? 0)
+        } = paginateItems(playerHeadToHeads, requestedPages[player.playerId] ?? 0)
+        const {
+          items: visibleTournaments,
+          page: tournamentPage,
+          pageCount: tournamentPageCount,
+        } = paginateItems(
+          player.tournaments,
+          requestedTournamentPages[player.playerId] ?? 0,
+        )
 
         return (
           <section className="panel poty-player-section" key={player.playerId}>
@@ -61,6 +110,10 @@ export function PlayerOfTheYearPanel({
                 <dd>{player.setsWon}</dd>
               </div>
               <div className="poty-metric">
+                <dt>Total games won</dt>
+                <dd>{player.totalGamesWon}</dd>
+              </div>
+              <div className="poty-metric">
                 <dt>Total participations</dt>
                 <dd>{player.totalParticipations}</dd>
               </div>
@@ -70,12 +123,61 @@ export function PlayerOfTheYearPanel({
               </div>
             </dl>
 
-            <div>
+            <div className="poty-table-section">
+              <h3 className="poty-subheading">Tournament participation</h3>
+              {player.tournaments.length > 0 ? (
+                <>
+                  <div className="table-wrap">
+                    <table className="poty-tournament-table">
+                      <thead>
+                        <tr>
+                          <th>Tournament</th>
+                          <th className="usage-count">Sets won</th>
+                          <th className="usage-count">Sets played</th>
+                          <th className="usage-count">Sets DQ</th>
+                          <th className="usage-count">Games won</th>
+                          <th className="usage-count">Games played</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleTournaments.map((tournament) => (
+                          <tr key={tournament.tournamentId}>
+                            <td>{tournament.tournamentName}</td>
+                            <td className="usage-count">{tournament.setsWon}</td>
+                            <td className="usage-count">{tournament.setsPlayed}</td>
+                            <td className="usage-count">{tournament.setsDq}</td>
+                            <td className="usage-count">{tournament.gamesWon}</td>
+                            <td className="usage-count">{tournament.gamesPlayed}</td>
+                          </tr>
+                        ))}
+                        <TablePlaceholderRows
+                          count={POTY_PAGE_SIZE - visibleTournaments.length}
+                          columns={6}
+                        />
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    label={`${player.gamerTag} tournament`}
+                    page={tournamentPage}
+                    pageCount={tournamentPageCount}
+                    onPageChange={(nextPage) => setRequestedTournamentPages((current) => ({
+                      ...current,
+                      [player.playerId]: nextPage,
+                    }))}
+                  />
+                </>
+              ) : (
+                <EmptyState>No tournament participation recorded.</EmptyState>
+              )}
+            </div>
+
+            <div className="poty-table-section">
               <h3 className="poty-subheading">Head-to-head</h3>
               {playerHeadToHeads.length > 0 ? (
                 <>
                   <div className="table-wrap">
-                    <table>
+                    <table className="poty-head-to-head-table">
                       <thead>
                         <tr>
                           <th>Opponent</th>
@@ -93,37 +195,22 @@ export function PlayerOfTheYearPanel({
                             </td>
                           </tr>
                         ))}
+                        <TablePlaceholderRows
+                          count={POTY_PAGE_SIZE - visibleHeadToHeads.length}
+                          columns={2}
+                        />
                       </tbody>
                     </table>
                   </div>
-                  {pageCount > 1 && (
-                    <nav
-                      className="table-pagination poty-pagination"
-                      aria-label={`${player.gamerTag} head-to-head pagination`}
-                    >
-                      <button
-                        type="button"
-                        disabled={page === 0}
-                        onClick={() => setRequestedPages((current) => ({
-                          ...current,
-                          [player.playerId]: page - 1,
-                        }))}
-                      >
-                        Previous
-                      </button>
-                      <span aria-live="polite">Page {page + 1} of {pageCount}</span>
-                      <button
-                        type="button"
-                        disabled={page === pageCount - 1}
-                        onClick={() => setRequestedPages((current) => ({
-                          ...current,
-                          [player.playerId]: page + 1,
-                        }))}
-                      >
-                        Next
-                      </button>
-                    </nav>
-                  )}
+                  <TablePagination
+                    label={`${player.gamerTag} head-to-head`}
+                    page={page}
+                    pageCount={pageCount}
+                    onPageChange={(nextPage) => setRequestedPages((current) => ({
+                      ...current,
+                      [player.playerId]: nextPage,
+                    }))}
+                  />
                 </>
               ) : (
                 <EmptyState>No completed head-to-head sets recorded.</EmptyState>
