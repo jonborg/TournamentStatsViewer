@@ -7,6 +7,96 @@ import './character-usage.css'
 
 const pageSize = 10
 
+const availableCharacterIcons = [
+  'banjo_and_kazooie',
+  'bayonetta',
+  'bowser',
+  'bowser_jr',
+  'byleth',
+  'captain_falcon',
+  'chrom',
+  'cloud',
+  'corrin',
+  'daisy',
+  'dark_pit',
+  'dark_samus',
+  'diddy_kong',
+  'donkey_kong',
+  'dq_hero',
+  'dr_mario',
+  'duck_hunt',
+  'falco',
+  'fox',
+  'ganondorf',
+  'greninja',
+  'ice_climbers',
+  'ike',
+  'incineroar',
+  'inkling',
+  'isabelle',
+  'jigglypuff',
+  'joker',
+  'kazuya',
+  'ken',
+  'king_dedede',
+  'king_k_rool',
+  'kirby',
+  'link',
+  'little_mac',
+  'lucario',
+  'lucas',
+  'lucina',
+  'luigi',
+  'mario',
+  'marth',
+  'mega_man',
+  'meta_knight',
+  'mewtwo',
+  'mii_brawler',
+  'mii_gunner',
+  'mii_swordfighter',
+  'minmin',
+  'mr_game_and_watch',
+  'ness',
+  'olimar',
+  'pac_man',
+  'palutena',
+  'peach',
+  'pichu',
+  'pikachu',
+  'piranha_plant',
+  'pit',
+  'pokemon_trainer',
+  'pyra',
+  'random',
+  'richter',
+  'ridley',
+  'rob',
+  'robin',
+  'rosalina',
+  'roy',
+  'ryu',
+  'samus',
+  'sephiroth',
+  'sheik',
+  'shulk',
+  'simon',
+  'snake',
+  'sonic',
+  'sora',
+  'steve',
+  'terry',
+  'toon_link',
+  'villager',
+  'wario',
+  'wii_fit_trainer',
+  'wolf',
+  'yoshi',
+  'young_link',
+  'zelda',
+  'zero_suit_samus',
+] as const
+
 const characterIconAliases: Record<string, string> = {
   banjo_kazooie: 'banjo_and_kazooie',
   hero: 'dq_hero',
@@ -18,7 +108,22 @@ const characterIconAliases: Record<string, string> = {
   simon_belmont: 'simon',
 }
 
-function characterIconSrc(characterName: string): string {
+const characterIconLabels: Record<string, string> = {
+  banjo_and_kazooie: 'Banjo & Kazooie',
+  dq_hero: 'Hero',
+  dr_mario: 'Dr. Mario',
+  king_k_rool: 'King K. Rool',
+  minmin: 'Min Min',
+  mr_game_and_watch: 'Mr. Game & Watch',
+  pac_man: 'Pac-Man',
+  pyra: 'Pyra & Mythra',
+  random: 'Random',
+  rob: 'R.O.B.',
+  simon: 'Simon Belmont',
+  wii_fit_trainer: 'Wii Fit Trainer',
+}
+
+function characterIconName(characterName: string): string {
   const normalizedName = characterName
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -26,8 +131,43 @@ function characterIconSrc(characterName: string): string {
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '')
-  const iconName = characterIconAliases[normalizedName] ?? normalizedName
-  return `/icons/ssbu/${iconName}/1.png`
+  return characterIconAliases[normalizedName] ?? normalizedName
+}
+
+function characterIconSrc(characterName: string): string {
+  return `/icons/ssbu/${characterIconName(characterName)}/1.png`
+}
+
+function characterIconLabel(iconName: string): string {
+  return characterIconLabels[iconName]
+    ?? iconName.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ')
+}
+
+function getTopPlayers(characters: DashboardStats['characterUsage']) {
+  const players = new Map<string, { gamerTag: string; characterIcons: Set<string> }>()
+
+  for (const character of characters) {
+    const iconName = characterIconName(character.characterName)
+    for (const player of character.players) {
+      const usage = players.get(player.playerId) ?? {
+        gamerTag: player.gamerTag,
+        characterIcons: new Set<string>(),
+      }
+      usage.characterIcons.add(iconName)
+      players.set(player.playerId, usage)
+    }
+  }
+
+  return Array.from(players, ([playerId, usage]) => ({
+    playerId,
+    gamerTag: usage.gamerTag,
+    characterIcons: [...usage.characterIcons].sort((left, right) => (
+      characterIconLabel(left).localeCompare(characterIconLabel(right))
+    )),
+    total: usage.characterIcons.size,
+  }))
+    .sort((left, right) => right.total - left.total || left.gamerTag.localeCompare(right.gamerTag))
+    .slice(0, 10)
 }
 
 function paginate<T>(items: T[], requestedPage: number) {
@@ -97,6 +237,13 @@ export function CharacterUsagePanel({
   const paginatedCharacters = paginate(characters, characterPage)
   const paginatedPlayers = paginate(selectedCharacter?.players ?? [], playerPage)
   const paginatedTournaments = paginate(selectedCharacter?.tournaments ?? [], tournamentPage)
+  const topPlayers = getTopPlayers(characters)
+  const usedCharacterIcons = new Set(characters.map(({ characterName }) => (
+    characterIconName(characterName)
+  )))
+  const unusedCharacterIcons = availableCharacterIcons.filter((iconName) => (
+    !usedCharacterIcons.has(iconName)
+  ))
 
   return (
     <section className="character-usage-panel">
@@ -270,6 +417,61 @@ export function CharacterUsagePanel({
           ) : (
             <EmptyState>No recorded character selections yet.</EmptyState>
           )}
+          <section className="panel character-diversity-panel">
+            <h3>Top 10 players by distinct characters used</h3>
+            {topPlayers.length > 0 ? (
+              <div className="table-wrap">
+                <table className="character-diversity-table">
+                  <thead>
+                    <tr><th>Player</th><th className="usage-count">Total</th><th>Characters</th></tr>
+                  </thead>
+                  <tbody>
+                    {topPlayers.map((player) => (
+                      <tr key={player.playerId}>
+                        <td>{player.gamerTag}</td>
+                        <td className="usage-count">{player.total}</td>
+                        <td>
+                          <div className="player-character-icons">
+                            {player.characterIcons.map((iconName) => (
+                              <img
+                                key={iconName}
+                                className="player-character-icon"
+                                src={`/icons/ssbu/${iconName}/1.png`}
+                                alt={characterIconLabel(iconName)}
+                                title={characterIconLabel(iconName)}
+                                loading="lazy"
+                              />
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState>No character usage recorded for these tournaments.</EmptyState>
+            )}
+          </section>
+          <section className="panel unused-characters-panel">
+            <h3>Characters never used in these tournaments</h3>
+            {unusedCharacterIcons.length > 0 ? (
+              <div className="unused-character-pool" aria-label="Unused characters">
+                {unusedCharacterIcons.map((iconName) => (
+                  <img
+                    key={iconName}
+                    className="unused-character-icon"
+                    src={`/icons/ssbu/${iconName}/1.png`}
+                    alt={characterIconLabel(iconName)}
+                    title={characterIconLabel(iconName)}
+                    loading="lazy"
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState>Every available character has been used in these tournaments.</EmptyState>
+            )}
+          </section>
         </>
       )}
       <p className="footnote">
