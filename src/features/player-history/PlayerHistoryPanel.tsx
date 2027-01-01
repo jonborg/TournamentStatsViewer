@@ -2,6 +2,7 @@ import type { DashboardStats } from '../../shared/api'
 import { EmptyState } from '../../shared/components/EmptyState'
 import { PanelHeading } from '../../shared/components/PanelHeading'
 import { formatDate } from '../../shared/utils/formatDate'
+import { tournamentEditionLabel } from '../../shared/utils/tournamentEdition'
 import './player-history.css'
 
 export function PlayerHistoryPanel({
@@ -13,11 +14,11 @@ export function PlayerHistoryPanel({
 }) {
   return (
     <section className="panel player-panel">
-      <PanelHeading title="Player history" detail="Tournaments and events found in entrant data" />
-      {loading ? <EmptyState>Loading player history…</EmptyState> : (
+      <PanelHeading title="Participants" detail="Tournament participation from entrant data" />
+      {loading ? <EmptyState>Loading participants…</EmptyState> : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Player</th><th>Tournaments</th><th>History</th></tr></thead>
+            <thead><tr><th>Player</th><th>Participations</th><th>Tournaments</th></tr></thead>
             <tbody>
               {(stats?.players ?? []).map((player) => (
                 <tr key={player.id}>
@@ -31,8 +32,10 @@ export function PlayerHistoryPanel({
                           href={`https://start.gg/tournament/${tournament.slug}`}
                           target="_blank"
                           rel="noreferrer"
+                          aria-label={tournament.name}
                         >
-                          {tournament.name} <span>{formatDate(tournament.startAt)}</span>
+                          {tournamentEditionLabel(tournament.name, tournament.slug)}
+                          <span>{formatDate(tournament.startAt)}</span>
                         </a>
                       ))}
                     </div>
@@ -41,7 +44,7 @@ export function PlayerHistoryPanel({
               ))}
             </tbody>
           </table>
-          {stats?.players.length === 0 && <EmptyState>No player entries for this year yet.</EmptyState>}
+          {stats?.players.length === 0 && <EmptyState>No participants for this year yet.</EmptyState>}
         </div>
       )}
     </section>

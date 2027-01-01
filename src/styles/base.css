@@ -28,6 +28,10 @@ a { color: inherit; }
 h1, h2, p { margin-top: 0; }
 h1 { margin-bottom: 12px; font: 600 clamp(34px, 5vw, 52px)/1.08 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
 .hero-copy { max-width: 580px; margin-bottom: 0; color: var(--muted); font-size: 15px; line-height: 1.65; }
+.main-tabs { display: flex; flex-wrap: wrap; gap: 18px; margin: 24px 0 20px; border-bottom: 1px solid var(--line); }
+.main-tab { padding: 0 2px 10px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--muted); background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; }
+.main-tab[aria-current="page"] { border-bottom-color: var(--teal); color: var(--teal); }
+.main-tab:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
 .year-control { display: grid; gap: 8px; min-width: 150px; color: var(--muted); font: 11px 'DM Mono', monospace; }
 .year-control select { padding: 11px 35px 11px 13px; border: 1px solid var(--line); border-radius: 9px; color: #eaf0f8; background: #172438; }
 .callout { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border: 1px solid rgba(244, 193, 92, .28); border-radius: 10px; color: #f1d18b; background: rgba(244, 193, 92, .07); font-size: 13px; margin: 0 0 20px; }

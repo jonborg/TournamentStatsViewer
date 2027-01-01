@@ -7,6 +7,7 @@ import {
 } from './shared/api'
 import { ArchivePanel } from './features/archive/ArchivePanel'
 import { CharacterUsagePanel } from './features/character-usage/CharacterUsagePanel'
+import { StageUsagePanel } from './features/character-usage/StageUsagePanel'
 import { PlayerHistoryPanel } from './features/player-history/PlayerHistoryPanel'
 import { PodiumPanel } from './features/podiums/PodiumPanel'
 import { StatCard } from './shared/components/StatCard'
@@ -17,6 +18,7 @@ const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 
 function App() {
   const [year, setYear] = useState(String(CURRENT_YEAR))
+  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'participants'>('dashboard')
   const [status, setStatus] = useState<ApiStatus | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -101,19 +103,52 @@ function App() {
 
       {error && <div className="alert error" role="alert">{error}</div>}
 
-      <section className="stat-grid" aria-label="Summary statistics">
-        <StatCard label="Tournaments" value={loading ? '—' : String(stats?.tournamentCount ?? 0)} />
-        <StatCard label="Events" value={loading ? '—' : String(stats?.eventCount ?? 0)} />
-        <StatCard label="Podium finishes" value={loading ? '—' : String(stats?.podiumFinishes ?? 0)} />
-        <StatCard label="Players" value={loading ? '—' : String(stats?.players.length ?? 0)} />
-      </section>
+      <nav className="main-tabs" aria-label="Main sections">
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'dashboard' ? 'page' : undefined}
+          onClick={() => setActivePage('dashboard')}
+        >
+          Dashboard
+        </button>
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'characters' ? 'page' : undefined}
+          onClick={() => setActivePage('characters')}
+        >
+          Characters
+        </button>
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'participants' ? 'page' : undefined}
+          onClick={() => setActivePage('participants')}
+        >
+          Participants
+        </button>
+      </nav>
 
-      <div className="content-grid">
-        <PodiumPanel loading={loading} stats={stats} />
+      {activePage === 'dashboard' ? (
+        <>
+          <section className="stat-grid" aria-label="Summary statistics">
+            <StatCard label="Tournaments" value={loading ? '—' : String(stats?.tournamentCount ?? 0)} />
+            <StatCard label="Events" value={loading ? '—' : String(stats?.eventCount ?? 0)} />
+            <StatCard label="Podium finishes" value={loading ? '—' : String(stats?.podiumFinishes ?? 0)} />
+            <StatCard label="Players" value={loading ? '—' : String(stats?.players.length ?? 0)} />
+          </section>
+
+          <div className="content-grid">
+            <PodiumPanel loading={loading} stats={stats} />
+            <StageUsagePanel loading={loading} stats={stats} />
+          </div>
+        </>
+      ) : activePage === 'characters' ? (
         <CharacterUsagePanel loading={loading} stats={stats} />
-      </div>
-
-      <PlayerHistoryPanel loading={loading} stats={stats} />
+      ) : (
+        <PlayerHistoryPanel loading={loading} stats={stats} />
+      )}
 
       <footer className="footer">
         <span>{status?.tournamentCount ?? 0} tournaments saved on this device</span>

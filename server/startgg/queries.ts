@@ -89,6 +89,7 @@ export const SETS_QUERY = `
           state
           games {
             id
+            stage { id name }
             selections {
               id
               entrant { id }

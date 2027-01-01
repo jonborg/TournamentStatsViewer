@@ -54,7 +54,30 @@ export interface DashboardStats {
   characterUsage: Array<{
     characterId: string
     characterName: string
+    mainSelections: number
+    extraSelections: number
     selections: number
+    players: Array<{
+      playerId: string
+      gamerTag: string
+      selections: number
+    }>
+    tournaments: Array<{
+      tournamentId: string
+      tournamentName: string
+      tournamentSlug: string
+      startAt: number | null
+      mainSelections: number
+      extraSelections: number
+      selections: number
+    }>
+  }>
+  stageUsage: Array<{
+    stageId: string
+    stageName: string
+    mainGames: number
+    extraGames: number
+    games: number
   }>
 }
 

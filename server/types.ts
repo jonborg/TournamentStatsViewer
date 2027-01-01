@@ -53,6 +53,7 @@ export interface ImportedEvent {
   bracketStarted: boolean
   entrants: ImportedEntrant[]
   selections: ImportedCharacterSelection[]
+  stageUsage: ImportedStageUsage[]
 }
 
 export interface ImportedEntrant {
@@ -76,6 +77,12 @@ export interface ImportedCharacterSelection {
   entrantId: string
   characterId: string
   characterName: string
+}
+
+export interface ImportedStageUsage {
+  gameId: string
+  stageId: string
+  stageName: string
 }
 
 export interface TournamentRow {
@@ -156,7 +163,31 @@ export interface PlayerStats {
 export interface CharacterUsage {
   characterId: string
   characterName: string
+  mainSelections: number
+  extraSelections: number
   selections: number
+  players: Array<{
+    playerId: string
+    gamerTag: string
+    selections: number
+  }>
+  tournaments: Array<{
+    tournamentId: string
+    tournamentName: string
+    tournamentSlug: string
+    startAt: number | null
+    mainSelections: number
+    extraSelections: number
+    selections: number
+  }>
+}
+
+export interface StageUsage {
+  stageId: string
+  stageName: string
+  mainGames: number
+  extraGames: number
+  games: number
 }
 
 export interface DashboardStats {
@@ -167,4 +198,5 @@ export interface DashboardStats {
   tournaments: TournamentStats[]
   players: PlayerStats[]
   characterUsage: CharacterUsage[]
+  stageUsage: StageUsage[]
 }

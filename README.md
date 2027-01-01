@@ -30,9 +30,10 @@ The API listens on loopback (`127.0.0.1`) and the API token stays on the server.
 ## Statistics definitions
 
 - **Podiums:** entrant placements 1–3, counted once per event. Team entrants count as one event podium.
-- **Event tabs:** the main tab contains events scheduled for 15:00 in Portugal; Amateur Bracket events are categorized as extra even when start.gg reports the same phase time.
-- **Character usage:** character selections recorded for individual games in start.gg sets; it does not infer picks from registration.
-- **Player history:** events in which a player appears as an entrant. This is entry history, not independent proof of attendance.
+- **Event categories:** the main category contains events scheduled for 15:00 in Portugal; Amateur Bracket events are categorized as extra even when start.gg reports the same phase time.
+- **Character usage:** character selections recorded for individual games in start.gg sets; the Characters tab breaks counts into TP (main), TE (extra), and total usage, including player and tournament breakdowns. It does not infer picks from registration.
+- **Stage usage:** recorded game stages are counted by TP (main), TE (extra), and total. Re-sync archived tournaments to import their stage data.
+- **Participants:** players are ranked by distinct tournaments entered. Tournament links use the `#<edition>` label when the PAA edition is available in the slug. Entrant data is not independent proof of attendance.
 - **Year:** uses the tournament start date in UTC. “All years” includes every imported tournament, even if its start date is unavailable.
 
 Tournament slugs can be imported again to refresh their cached results, including event start times and bracket progress. Re-import tournaments already in the archive to populate these event-level details. Tournament data can include multiple events, so side events also contribute to these totals.

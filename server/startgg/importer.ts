@@ -3,6 +3,7 @@ import type {
   ImportedEntrant,
   ImportedEvent,
   ImportedParticipant,
+  ImportedStageUsage,
   TournamentImport,
 } from '../types.js'
 import {
@@ -67,6 +68,7 @@ interface RawSetPage {
         state: number
         games: Array<{
           id: string
+          stage: { id: string; name: string } | null
           selections: Array<{
             id: string
             entrant: { id: string } | null
@@ -161,9 +163,11 @@ async function fetchEntrants(eventId: string): Promise<ImportedEntrant[]> {
 
 async function fetchEventResults(eventId: string): Promise<{
   selections: ImportedCharacterSelection[]
+  stageUsage: ImportedStageUsage[]
   bracketStarted: boolean
 }> {
   const selections: ImportedCharacterSelection[] = []
+  const stageUsage: ImportedStageUsage[] = []
   let bracketStarted = false
   for (let page = 1; ; page += 1) {
     const data = await requestStartggGraphQL<RawSetPage>(SETS_QUERY, {
@@ -180,6 +184,13 @@ async function fetchEventResults(eventId: string): Promise<{
         bracketStarted = true
       }
       for (const game of set.games ?? []) {
+        if (game.stage?.id && game.stage.name) {
+          stageUsage.push({
+            gameId: String(game.id),
+            stageId: String(game.stage.id),
+            stageName: game.stage.name,
+          })
+        }
         for (const selection of game.selections ?? []) {
           if (!selection.entrant?.id || !selection.character?.id || !selection.character.name) continue
           selections.push({
@@ -194,7 +205,7 @@ async function fetchEventResults(eventId: string): Promise<{
     }
     if (sets.length < PAGE_SIZE) break
   }
-  return { selections, bracketStarted }
+  return { selections, stageUsage, bracketStarted }
 }
 
 export async function importTournament(input: string): Promise<TournamentImport> {
