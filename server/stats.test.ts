@@ -502,6 +502,7 @@ test('builds year-specific podium, character and player tournament statistics', 
   }])
   assert.deepEqual(stats.rounds, {
     grandFinals: [],
+    gameTenWins: [],
     topWinRate: [],
     gameFiveWins: [],
     gameFourWins: [],
@@ -684,6 +685,17 @@ test('builds top-ten Rounds rankings from completed sets in the selected year', 
     grandFinalResetsWon: 0,
     grandFinalResetsWonCausedByPlayer: 0,
   })
+  assert.deepEqual(rounds.gameTenWins.map(({ setId, playerId, gamerTag, causedReset }) => ({
+    setId,
+    playerId,
+    gamerTag,
+    causedReset,
+  })), [{
+    setId: 'grand-final-reset',
+    playerId: 'round-player-1',
+    gamerTag: 'Player 01',
+    causedReset: true,
+  }])
   assert.equal(rounds.gameFourWins[0]?.wins, 11)
   assert.equal(rounds.gameFiveWins[0]?.wins, 11)
   assert.equal(rounds.gameFourWins.find(({ playerId }) => playerId === 'round-player-2')?.wins, 1)
@@ -708,5 +720,24 @@ test('builds top-ten Rounds rankings from completed sets in the selected year', 
   assert.equal(rounds.longestSets[0]?.durationSeconds, 900)
   assert.equal(rounds.longestSets.find(({ setId }) => setId === 'grand-final-reset')?.wentOnStream, true)
   assert.ok(rounds.longestSets.every(({ setId }) => setId !== 'dq-final'))
+
+  db.prepare('UPDATE sets SET winner_entrant_id = ? WHERE id = ?')
+    .run('round-entrant-2', 'grand-final-reset')
+  db.prepare('UPDATE games SET winner_entrant_id = ? WHERE id = ?')
+    .run('round-entrant-2', 'grand-final-reset-game-5')
+  assert.deepEqual(getDashboardStats(db, 2026).rounds.gameTenWins.map(({
+    setId,
+    playerId,
+    gamerTag,
+    causedReset,
+  }) => ({ setId, playerId, gamerTag, causedReset })), [{
+    setId: 'grand-final-reset',
+    playerId: 'round-player-2',
+    gamerTag: 'Player 02',
+    causedReset: false,
+  }])
+
+  db.prepare('DELETE FROM games WHERE id = ?').run('final-repeat-9-game-5')
+  assert.deepEqual(getDashboardStats(db, 2026).rounds.gameTenWins, [])
   assert.ok(rounds.longestSets.every(({ setId }) => !setId.includes('extra') && !setId.includes('next-year')))
 })
