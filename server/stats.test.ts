@@ -51,7 +51,7 @@ test('builds year-specific podium, character and player tournament statistics', 
   `).run()
   db.prepare(`
     INSERT INTO entrants (id, event_id, name, placement)
-    VALUES ('n26', 'e26', 'Player One', 1), ('n27', 'e27', 'Player One', 4)
+    VALUES ('n26', 'e26', 'Player One', 1), ('n27', 'e27', 'Player One', 1)
   `).run()
   db.prepare(`
     INSERT INTO entrant_players (entrant_id, player_id)
@@ -141,4 +141,6 @@ test('builds year-specific podium, character and player tournament statistics', 
     { mainGames: 0, extraGames: 1, games: 1 },
   ])
   assert.equal(allYears.tournaments[0].events[0].bracketStarted, false)
+  assert.equal(allYears.eventCount, 1)
+  assert.equal(allYears.podiumFinishes, 1)
 })

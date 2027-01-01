@@ -8,6 +8,7 @@ import {
 import { ArchivePanel } from './features/archive/ArchivePanel'
 import { CharacterUsagePanel } from './features/character-usage/CharacterUsagePanel'
 import { StageUsagePanel } from './features/character-usage/StageUsagePanel'
+import { EventLeaderboardPanel } from './features/podiums/EventLeaderboardPanel'
 import { PlayerHistoryPanel } from './features/player-history/PlayerHistoryPanel'
 import { PodiumPanel } from './features/podiums/PodiumPanel'
 import { StatCard } from './shared/components/StatCard'
@@ -18,7 +19,7 @@ const DEFAULT_YEARS = [CURRENT_YEAR, CURRENT_YEAR + 1]
 
 function App() {
   const [year, setYear] = useState(String(CURRENT_YEAR))
-  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'participants'>('dashboard')
+  const [activePage, setActivePage] = useState<'dashboard' | 'characters' | 'stages' | 'participations'>('dashboard')
   const [status, setStatus] = useState<ApiStatus | null>(null)
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -123,10 +124,18 @@ function App() {
         <button
           className="main-tab"
           type="button"
-          aria-current={activePage === 'participants' ? 'page' : undefined}
-          onClick={() => setActivePage('participants')}
+          aria-current={activePage === 'stages' ? 'page' : undefined}
+          onClick={() => setActivePage('stages')}
         >
-          Participants
+          Stages
+        </button>
+        <button
+          className="main-tab"
+          type="button"
+          aria-current={activePage === 'participations' ? 'page' : undefined}
+          onClick={() => setActivePage('participations')}
+        >
+          Participations
         </button>
       </nav>
 
@@ -141,11 +150,13 @@ function App() {
 
           <div className="content-grid">
             <PodiumPanel loading={loading} stats={stats} />
-            <StageUsagePanel loading={loading} stats={stats} />
+            <EventLeaderboardPanel loading={loading} stats={stats} />
           </div>
         </>
       ) : activePage === 'characters' ? (
         <CharacterUsagePanel loading={loading} stats={stats} />
+      ) : activePage === 'stages' ? (
+        <StageUsagePanel loading={loading} stats={stats} />
       ) : (
         <PlayerHistoryPanel loading={loading} stats={stats} />
       )}

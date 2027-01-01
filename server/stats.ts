@@ -88,6 +88,7 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   })
 
   const players = buildPlayerStats(entries)
+  const startedEvents = eventStats.filter((event) => event.bracketStarted)
   const characterUsage = buildCharacterUsage(db, year)
   const stageUsage = buildStageUsage(db, year)
   const tournaments = [...tournamentMap.values()]
@@ -96,8 +97,8 @@ export function getDashboardStats(db: Database.Database, year: number | 'all'): 
   return {
     year,
     tournamentCount: tournaments.length,
-    eventCount: eventStats.length,
-    podiumFinishes: eventStats.reduce((total, event) => total + event.podiums.length, 0),
+    eventCount: startedEvents.length,
+    podiumFinishes: startedEvents.reduce((total, event) => total + event.podiums.length, 0),
     tournaments,
     players,
     characterUsage,
